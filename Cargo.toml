@@ -1,0 +1,10 @@
+[package]
+name = "ferry-ap"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+flate2 = "1"
+serde = { version = "1", features = ["derive"] }
+serde-pickle = "1"
+thiserror = "2"
