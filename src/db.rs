@@ -1,0 +1,146 @@
+use async_trait::async_trait;
+use axum::body::Bytes;
+use chrono::Local;
+use runzip::{ReadAt, ZipExtractor};
+use serde_json::from_value;
+use sqlx::{Executor, Pool, Postgres, QueryBuilder, Statement};
+use tracing::info;
+use uuid::Uuid;
+use crate::multiworld_parsing::Multiworld;
+
+struct SeedFile<'a>(&'a [u8]);
+
+#[async_trait]
+impl ReadAt for SeedFile<'_> {
+    async fn read_at(&self, offset: u64, buf: &mut [u8]) -> anyhow::Result<usize> {
+        let chunk = &self.0[offset as usize..][..buf.len()];
+        buf.copy_from_slice(chunk);
+        Ok(chunk.len())
+    }
+
+    fn size(&self) -> u64 {
+        self.0.len() as u64
+    }
+}
+
+pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result<Uuid> {
+    let extractor = ZipExtractor::new(SeedFile(seed_file).into());
+    let entries = extractor.list_files().await?;
+
+    let archipelago_file = entries.iter().find(|entry| entry.file_name.ends_with(".archipelago")).ok_or(anyhow::anyhow!("No archipelago file found"))?;
+    let archipelago_file = extractor.extract_to_memory(archipelago_file).await?;
+
+    let multiworld = Multiworld::new_from_archipelago_file(&archipelago_file)?;
+    info!("{:?}", multiworld);
+
+    let uuid = Uuid::new_v4();
+    let mut transaction = db.begin().await?;
+    sqlx::query("INSERT INTO seeds.seeds(id) VALUES ($1)").bind(uuid).execute(&mut *transaction).await?;
+
+    {
+        let games_length = multiworld.datapackage.len();
+        let mut games = Vec::with_capacity(games_length);
+        let mut checksum = Vec::with_capacity(games_length);
+        let mut datapackage_data = Vec::with_capacity(games_length);
+
+        for (game, datapackage) in &multiworld.datapackage {
+            games.push(game.clone());
+            checksum.push(datapackage.checksum.clone());
+            datapackage_data.push(serde_json::to_string(datapackage)?);
+        }
+
+        sqlx::query("INSERT INTO seeds.datapackages(game, checksum, opaque_data) SELECT * FROM UNNEST($1::text[], $2::text[], $3::bytea[]) ON CONFLICT DO NOTHING")
+            .bind(&games)
+            .bind(&checksum)
+            .bind(&datapackage_data)
+            .execute(&mut *transaction).await?;
+
+        sqlx::query("INSERT INTO seeds.games(seed, game, datapackage_checksum) SELECT $1, * FROM UNNEST($2::text[], $3::text[]) ON CONFLICT DO NOTHING")
+            .bind(&uuid)
+            .bind(&games)
+            .bind(&checksum)
+            .execute(&mut *transaction).await?;
+    }
+
+    {
+        let players_length = multiworld.slot_info.len();
+        let mut player_number = Vec::with_capacity(players_length);
+        let mut player_name = Vec::with_capacity(players_length);
+        let mut player_game = Vec::with_capacity(players_length);
+        let mut player_slot_data = Vec::with_capacity(players_length);
+
+        for (number, slot_info) in multiworld.slot_info {
+            player_number.push(number);
+            player_name.push(slot_info.player_name);
+            player_game.push(slot_info.game.clone());
+
+            let slot_data = multiworld.slot_data.get(&number).unwrap();
+            let result = serde_pickle::from_value::<serde_json::Value>(slot_data.clone())?;
+            player_slot_data.push(serde_json::to_string(&result)?);
+        }
+
+        sqlx::query("INSERT INTO seeds.players(seed, number, name, game, slot_data) SELECT $1, * FROM UNNEST($2::bigint[], $3::text[], $4::text[], $5::bytea[])")
+            .bind(&uuid)
+            .bind(&player_number)
+            .bind(&player_name)
+            .bind(&player_game)
+            .bind(&player_slot_data)
+            .execute(&mut *transaction).await?;
+    }
+
+    {
+        let mut player_number = Vec::new();
+        let mut start_items = Vec::new();
+        for (player, items) in multiworld.precollected_items {
+            for item in items {
+                player_number.push(player);
+                start_items.push(item);
+            }
+        }
+
+        let mut now = Local::now();
+        let mut time = Vec::new();
+        for _ in &start_items {
+            time.push(now);
+            now -= chrono::Duration::microseconds(1);
+        }
+
+        sqlx::query("INSERT INTO seeds.player_extra_inventory(seed, player_number, item, time) SELECT $1, * FROM UNNEST($2::bigint[], $3::bigint[], $4::timestamptz[])")
+            .bind(&uuid)
+            .bind(&player_number)
+            .bind(&start_items)
+            .bind(&time)
+            .execute(&mut *transaction).await?;
+    }
+
+    {
+        let mut sender_number = Vec::new();
+        let mut sender_location = Vec::new();
+        let mut receiver_number = Vec::new();
+        let mut receiver_location = Vec::new();
+        let mut item_flags = Vec::new();
+
+        for (sender, locations_map) in multiworld.locations {
+            for (location, location_data) in locations_map {
+                sender_number.push(sender);
+                sender_location.push(location);
+                receiver_number.push(location_data.receiving_player);
+                receiver_location.push(location_data.item);
+                item_flags.push(location_data.item_flags);
+            }
+        }
+
+        sqlx::query("INSERT INTO seeds.player_location_checks(seed, sender_number, sender_location, receiver_number, receiver_item, item_flags) SELECT $1, * FROM UNNEST($2::bigint[], $3::bigint[], $4::bigint[], $5::bigint[], $6::bigint[])")
+            .bind(uuid)
+            .bind(&sender_number)
+            .bind(&sender_location)
+            .bind(&receiver_number)
+            .bind(&receiver_location)
+            .bind(&item_flags)
+            .execute(&mut *transaction).await?;
+    }
+
+    transaction.commit().await?;
+
+    Ok(uuid)
+}

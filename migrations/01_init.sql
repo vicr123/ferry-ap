@@ -1,0 +1,128 @@
+CREATE TYPE collect_release_modes AS ENUM(
+    'auto',
+    'enabled',
+    'auto-enabled',
+    'disabled',
+    'goal'
+);
+
+
+CREATE TYPE remaining_modes AS ENUM(
+    'goal',
+    'enabled',
+    'disabled'
+);
+
+CREATE SCHEMA seeds;
+
+CREATE TABLE seeds.seeds(
+    id UUID DEFAULT uuidv4() PRIMARY KEY,
+    creation TIMESTAMPTZ NOT NULL DEFAULT now(),
+    creator UUID
+);
+
+CREATE TABLE seeds.datapackages(
+    game TEXT,
+    checksum TEXT,
+    opaque_data BYTEA NOT NULL,
+    PRIMARY KEY (game, checksum)
+);
+
+CREATE TABLE seeds.games(
+    seed UUID
+        REFERENCES seeds.seeds(id)
+        ON DELETE CASCADE,
+    game TEXT,
+    datapackage_checksum TEXT NOT NULL,
+    PRIMARY KEY (seed, game),
+    CONSTRAINT fk_datapackages
+        FOREIGN KEY (game, datapackage_checksum)
+        REFERENCES seeds.datapackages(game, checksum)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE seeds.players(
+    seed UUID
+        REFERENCES seeds.seeds(id)
+        ON DELETE CASCADE,
+    number BIGINT,
+    name TEXT NOT NULL,
+    game TEXT NOT NULL,
+    slot_data BYTEA NOT NULL,
+    PRIMARY KEY (seed, number),
+    CONSTRAINT fk_games
+        FOREIGN KEY (seed, game)
+        REFERENCES seeds.games (seed, game)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE seeds.player_extra_inventory(
+    seed UUID,
+    player_number BIGINT,
+    item BIGINT NOT NULL,
+    time TIMESTAMPTZ NOT NULL,
+    CONSTRAINT fk_seed_players
+        FOREIGN KEY (seed, player_number)
+        REFERENCES seeds.players (seed, number)
+        ON DELETE CASCADE
+);
+
+CREATE TABLE seeds.player_location_checks(
+    seed UUID,
+    sender_number BIGINT,
+    sender_location BIGINT,
+    receiver_number BIGINT NOT NULL,
+    receiver_item BIGINT NOT NULL,
+    item_flags BIGINT NOT NULL,
+    PRIMARY KEY (seed, sender_number, sender_location),
+    CONSTRAINT fk_sender
+        FOREIGN KEY (seed, sender_number)
+        REFERENCES seeds.players(seed, number)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_receiver
+        FOREIGN KEY (seed, receiver_number)
+        REFERENCES seeds.players(seed, number)
+        ON DELETE CASCADE
+);
+
+CREATE SCHEMA rooms;
+
+CREATE TABLE rooms.rooms(
+    id BYTEA UNIQUE,
+    seed UUID
+        REFERENCES seeds.seeds(id)
+        ON DELETE CASCADE,
+    creation TIMESTAMPTZ NOT NULL DEFAULT now(),
+    creator UUID,
+    password TEXT, -- hash it?
+    release_mode collect_release_modes NOT NULL,
+    collect_mode collect_release_modes NOT NULL,
+    remaining_mode remaining_modes NOT NULL,
+    -- countdown_mode (unknown type) NOT NULL,
+    hint_cost BIGINT NOT NULL,
+    location_check_points BIGINT NOT NULL,
+    disable_item_cheat BOOLEAN NOT NULL,
+    PRIMARY KEY (id, seed)
+);
+
+CREATE TABLE rooms.location_checks(
+    room BYTEA,
+    seed UUID,
+    sender_number BIGINT,
+    sender_location BIGINT,
+    time TIMESTAMPTZ NOT NULL,
+    PRIMARY KEY (room, seed, sender_number, sender_location),
+    CONSTRAINT fk_rooms
+        FOREIGN KEY (room, seed)
+        REFERENCES rooms.rooms(id, seed)
+        ON DELETE CASCADE,
+    CONSTRAINT fk_seed_player_location_checks
+        FOREIGN KEY (seed, sender_number, sender_location)
+        REFERENCES seeds.player_location_checks(seed, sender_number, sender_location)
+        ON DELETE CASCADE
+);
+
+CREATE VIEW rooms.player_inventory AS
+    (SELECT rooms.id AS room, player_number, item, time FROM seeds.player_extra_inventory NATURAL JOIN rooms.rooms
+    UNION SELECT room, receiver_number, receiver_item, time FROM rooms.location_checks NATURAL JOIN seeds.player_location_checks)
+    ORDER BY time;

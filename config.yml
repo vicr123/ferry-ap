@@ -1,0 +1,8 @@
+database_url: postgres://ferry:secret@localhost:32001/ferry
+listen:
+  - port: 32000
+hosts:
+  webhost:
+    - ferry.localhost
+  rooms:
+    - "{room}.ferry.localhost"
