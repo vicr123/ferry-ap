@@ -5,6 +5,7 @@ pub mod multiworld_parsing;
 pub mod db;
 pub mod util;
 pub mod word_list;
+pub mod ap_network;
 
 #[derive(Debug, Error)]
 pub enum Error {

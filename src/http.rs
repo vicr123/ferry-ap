@@ -12,6 +12,7 @@ pub async fn start_web_server(config: &crate::config::Config, db: Pool<Postgres>
     
     let router_state = RouterState {
         db,
+        room_broker: Default::default()
     };
     let app = setup_routes(config).with_state(router_state);
 

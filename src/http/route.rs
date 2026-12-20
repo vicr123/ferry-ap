@@ -1,6 +1,7 @@
 pub mod room;
 pub mod webhost;
 
+use std::sync::Arc;
 use crate::http::route::room::{WsRouteState, create_room_router};
 use crate::http::route::webhost::create_webhost_router;
 use axum::Router;
@@ -14,10 +15,12 @@ use axum_extra::headers::Host;
 use regex::Regex;
 use sqlx::{Pool, Postgres};
 use tower::ServiceExt;
+use crate::room_broker::RoomBroker;
 
 #[derive(Clone)]
 pub struct RouterState {
     pub db: Pool<Postgres>,
+    pub room_broker: Arc<RoomBroker>,
 }
 
 pub fn setup_routes(config: &crate::config::Config) -> Router<RouterState> {

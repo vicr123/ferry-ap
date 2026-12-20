@@ -16,7 +16,7 @@ pub struct Multiworld {
     pub server_options: ServerOptions,
     pub precollected_items: HashMap<i64, Box<[i64]>>,
     pub precollected_hints: HashMap<i64, Box<[i64]>>,
-    pub version: (u8, u8, u8),
+    pub version: (i64, i64, i64),
     pub minimum_versions: MinimumVersions,
     pub seed_name: String,
     pub spheres: Box<[HashMap<i64, Box<[i64]>>]>,
@@ -73,7 +73,7 @@ impl TryFrom<(String, String, Box<[i64]>, Box<[i64]>)> for SlotInfo {
     }
 }
 
-#[derive(Deserialize, Debug, Copy, Clone, sqlx::Type)]
+#[derive(Deserialize, Serialize, Debug, Copy, Clone, sqlx::Type)]
 #[sqlx(type_name = "collect_release_modes", rename_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum ReleaseCollectMode {
@@ -84,7 +84,7 @@ pub enum ReleaseCollectMode {
     Goal
 }
 
-#[derive(Deserialize, Debug, Copy, Clone, sqlx::Type)]
+#[derive(Deserialize, Serialize, Debug, Copy, Clone, sqlx::Type)]
 #[sqlx(type_name = "countdown_modes", rename_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum CountdownMode {
@@ -93,7 +93,7 @@ pub enum CountdownMode {
     Disabled
 }
 
-#[derive(Deserialize, Debug, Copy, Clone, sqlx::Type)]
+#[derive(Deserialize, Serialize, Debug, Copy, Clone, sqlx::Type)]
 #[sqlx(type_name = "remaining_modes", rename_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum RemainingMode {

@@ -1,5 +1,6 @@
 mod config;
 mod http;
+mod room_broker;
 
 use crate::http::start_web_server;
 use ::config::Config;

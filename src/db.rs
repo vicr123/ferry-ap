@@ -1,4 +1,6 @@
-use crate::multiworld_parsing::Multiworld;
+use std::arch::x86_64::__m128;
+use std::collections::HashMap;
+use crate::multiworld_parsing::{Multiworld, ReleaseCollectMode, RemainingMode};
 use crate::util::hash_password;
 use async_trait::async_trait;
 use axum::body::Bytes;
@@ -40,8 +42,9 @@ pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result
 
     let uuid = Uuid::new_v4();
     let mut transaction = db.begin().await?;
-    sqlx::query("INSERT INTO seeds.seeds(id, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
+    sqlx::query("INSERT INTO seeds.seeds(id, seed_name, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat, generator_version_major, generator_version_minor, generator_version_build) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)")
         .bind(uuid)
+        .bind(multiworld.seed_name)
         .bind(hash_password(multiworld.server_options.password.as_deref())?)
         .bind(hash_password(multiworld.server_options.server_password.as_deref())?)
         .bind(multiworld.server_options.release_mode)
@@ -51,6 +54,9 @@ pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result
         .bind(multiworld.server_options.hint_cost)
         .bind(multiworld.server_options.location_check_points)
         .bind(multiworld.server_options.disable_item_cheat)
+        .bind(multiworld.version.0)
+        .bind(multiworld.version.1)
+        .bind(multiworld.version.2)
         .execute(&mut *transaction)
         .await?;
 
@@ -166,11 +172,21 @@ pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result
 pub struct GetSeedResponse {
     seed: String,
     creation_time: chrono::DateTime<chrono::Utc>,
+    seed_name: String,
+    password: bool,
+    server_password: bool,
+    release_mode: ReleaseCollectMode,
+    collect_mode: ReleaseCollectMode,
+    remaining_mode: RemainingMode,
+    hint_cost: i64,
+    location_check_points: i64,
+    disable_item_cheat: bool,
+    generator_version: (i64, i64, i64),
     player_count: i64,
 }
 
 pub async fn get_seed(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<GetSeedResponse> {
-    let row = sqlx::query("SELECT id, creation, COUNT(*) AS player_count FROM seeds.seeds NATURAL JOIN seeds.players WHERE seeds.id = $1 GROUP BY seeds.id")
+    let row = sqlx::query("SELECT id, creation, seed_name, password, server_password, release_mode, collect_mode, remaining_mode, hint_cost, location_check_points, disable_item_cheat, generator_version_major, generator_version_minor, generator_version_build, COUNT(*) AS player_count FROM seeds.seeds NATURAL JOIN seeds.players WHERE seeds.id = $1 GROUP BY seeds.id")
         .bind(&seed)
         .fetch_one(&db)
         .await?;
@@ -178,8 +194,31 @@ pub async fn get_seed(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<GetSeed
     Ok(GetSeedResponse {
         seed: seed.to_string(),
         creation_time: row.try_get("creation")?,
+        seed_name: row.try_get("seed_name")?,
+        password: row.try_get::<Option<String>, _>("password")?.is_some(),
+        server_password: row.try_get::<Option<String>, _>("server_password")?.is_some(),
+        release_mode: row.try_get("release_mode")?,
+        collect_mode: row.try_get("collect_mode")?,
+        remaining_mode: row.try_get("remaining_mode")?,
+        hint_cost: row.try_get("hint_cost")?,
+        location_check_points: row.try_get("location_check_points")?,
+        disable_item_cheat: row.try_get("disable_item_cheat")?,
+        generator_version: (
+            row.try_get("generator_version_major")?,
+            row.try_get("generator_version_minor")?,
+            row.try_get("generator_version_build")?,
+        ),
         player_count: row.try_get("player_count")?,
     })
+}
+
+pub async fn get_seed_games(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<HashMap<String, String>> {
+    let rows = sqlx::query("SELECT game, datapackage_checksum FROM seeds.games WHERE seed = $1")
+        .bind(&seed).fetch_all(&db).await?;
+
+    rows.iter().map(|row| {
+        Ok((row.try_get("game")?, row.try_get("datapackage_checksum")?))
+    }).collect()
 }
 
 pub async fn create_room(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<Vec<u8>> {
@@ -187,4 +226,70 @@ pub async fn create_room(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<Vec<
         .bind(&seed).fetch_one(&db).await?;
 
     Ok(row.try_get("id")?)
+}
+
+
+pub struct GetRoomResponse {
+    pub seed: Uuid,
+    pub seed_name: String,
+    pub password: bool,
+    pub server_password: bool,
+    pub release_mode: ReleaseCollectMode,
+    pub collect_mode: ReleaseCollectMode,
+    pub remaining_mode: RemainingMode,
+    pub hint_cost: i64,
+    pub location_check_points: i64,
+    pub disable_item_cheat: bool,
+    pub generator_version: (i64, i64, i64),
+
+    pub games: HashMap<String, String>,
+}
+
+pub async fn get_room(db: Pool<Postgres>, room: &[u8]) -> anyhow::Result<GetRoomResponse> {
+    let row = sqlx::query("SELECT seeds.id AS seed, seed_name, rooms.password, rooms.server_password, rooms.release_mode, rooms.collect_mode, rooms.remaining_mode, rooms.hint_cost, rooms.location_check_points, rooms.disable_item_cheat, generator_version_major, generator_version_minor, generator_version_build FROM rooms.rooms JOIN seeds.seeds on seeds.id = rooms.seed WHERE rooms.id = $1")
+        .bind(&room)
+        .fetch_one(&db)
+        .await?;
+
+    let seed = row.try_get("seed")?;
+    let games = get_seed_games(db.clone(), &seed).await?;
+
+    Ok(GetRoomResponse {
+        seed,
+        seed_name: row.try_get("seed_name")?,
+        password: row.try_get::<Option<String>, _>("password")?.is_some(),
+        server_password: row.try_get::<Option<String>, _>("server_password")?.is_some(),
+        release_mode: row.try_get("release_mode")?,
+        collect_mode: row.try_get("collect_mode")?,
+        remaining_mode: row.try_get("remaining_mode")?,
+        hint_cost: row.try_get("hint_cost")?,
+        location_check_points: row.try_get("location_check_points")?,
+        disable_item_cheat: row.try_get("disable_item_cheat")?,
+        generator_version: (
+            row.try_get("generator_version_major")?,
+            row.try_get("generator_version_minor")?,
+            row.try_get("generator_version_build")?,
+        ),
+
+        games
+    })
+}
+
+pub struct RoomPlayers {
+    pub number: i64,
+    pub name: String,
+    pub game: String,
+}
+
+pub async fn room_players(db: Pool<Postgres>, room: &[u8]) -> anyhow::Result<Vec<RoomPlayers>> {
+    let players = sqlx::query("SELECT players.number, players.name, players.game FROM rooms.rooms JOIN seeds.seeds ON rooms.seed = seeds.id NATURAL JOIN seeds.players WHERE rooms.rooms.id = $1")
+        .bind(room)
+        .fetch_all(&db)
+        .await?;
+
+    players.into_iter().map(|row| Ok(RoomPlayers {
+        number: row.try_get("number")?,
+        name: row.try_get("name")?,
+        game: row.try_get("game")?,
+    })).collect()
 }

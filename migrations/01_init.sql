@@ -27,6 +27,7 @@ CREATE TABLE seeds.seeds(
     id UUID DEFAULT uuidv4() PRIMARY KEY,
     creation TIMESTAMPTZ NOT NULL DEFAULT now(),
     creator UUID,
+    seed_name TEXT NOT NULL,
     password TEXT,
     server_password TEXT,
     release_mode collect_release_modes NOT NULL,
@@ -35,7 +36,10 @@ CREATE TABLE seeds.seeds(
     countdown_mode countdown_modes NOT NULL,
     hint_cost BIGINT NOT NULL,
     location_check_points BIGINT NOT NULL,
-    disable_item_cheat BOOLEAN NOT NULL
+    disable_item_cheat BOOLEAN NOT NULL,
+    generator_version_major BIGINT NOT NULL,
+    generator_version_minor BIGINT NOT NULL,
+    generator_version_build BIGINT NOT NULL
 );
 
 CREATE TABLE seeds.datapackages(
