@@ -109,7 +109,7 @@ CREATE FUNCTION generate_room_id() RETURNS BYTEA LANGUAGE plpgsql AS $$
         room_count BIGINT;
     BEGIN
         SELECT COUNT(*) INTO room_count FROM rooms.rooms;
-        RETURN gen_random_bytes(2);
+        RETURN gen_random_bytes(4);
     END
 $$;
 

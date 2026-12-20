@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use tracing::error;
 use utoipa::ToSchema;
 use uuid::Uuid;
+use ferry_ap::word_list::to_words;
 
 pub fn create_webhost_router() -> Router<RouterState> {
     Router::<RouterState>::new()
@@ -110,11 +111,11 @@ async fn create_room_from_seed(
     Path(SeedPath { seed }): Path<SeedPath>,
 ) -> Result<Json<CreateRoomFromSeedResponse>, StatusCode> {
     let seed = Uuid::parse_str(&seed).map_err(|_| StatusCode::NOT_FOUND)?;
-    let room_details = db::create_room(state.db.clone(), &seed)
+    let room_id = db::create_room(state.db.clone(), &seed)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
 
     Ok(Json(CreateRoomFromSeedResponse {
-        room_id: format!("{:X?}", room_details),
+        room_id: to_words(&room_id),
     }))
 }
