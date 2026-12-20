@@ -153,6 +153,13 @@ CREATE TABLE rooms.location_checks(
         ON DELETE CASCADE
 );
 
+CREATE VIEW rooms.datapackages AS
+    SELECT rooms.rooms.id AS room_id, games.game, datapackage_checksum, opaque_data AS datapackage_data
+    FROM rooms.rooms
+        JOIN seeds.seeds ON rooms.seed = seeds.id
+        NATURAL JOIN seeds.games
+        JOIN seeds.datapackages ON games.datapackage_checksum = datapackages.checksum AND games.game = datapackages.game;
+
 CREATE VIEW rooms.player_inventory AS
     (SELECT rooms.id AS room, player_number, item, time FROM seeds.player_extra_inventory NATURAL JOIN rooms.rooms
     UNION SELECT room, receiver_number, receiver_item, time FROM rooms.location_checks NATURAL JOIN seeds.player_location_checks)

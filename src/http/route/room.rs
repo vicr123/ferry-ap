@@ -5,10 +5,9 @@ use axum::extract::{State, WebSocketUpgrade};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
-use ferry_ap::ap_network::{
-    ClientServerPacket, ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket,
-    NetworkPlayer, NetworkSlot, NetworkVersion, Permissions, RoomInfoPacket, ServerClientPacket,
-};
+use ferry_ap::ap_network::client_server::ClientServerPacket;
+use ferry_ap::ap_network::server_client::{ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket, DataPackagePacketData, NetworkPlayer, NetworkSlot, RetrievedPacket, RoomInfoPacket, ServerClientPacket};
+use ferry_ap::ap_network::{NetworkVersion, Permissions};
 use ferry_ap::db;
 use ferry_ap::multiworld_parsing::SlotType;
 use ferry_ap::util::check_password;
@@ -281,7 +280,7 @@ async fn process_packet(
                                 NetworkSlot {
                                     name: player.name.clone(),
                                     game: player.game.clone(),
-                                    slot_type: SlotType::Player, // TODO
+                                    r#type: SlotType::Player, // TODO
                                 },
                             )
                         })
@@ -292,6 +291,53 @@ async fn process_packet(
             }
         }
         ClientServerPacket::ConnectUpdate => {}
+        ClientServerPacket::Get(get_packet) => {
+            let mut map = HashMap::new();
+
+            for key in &get_packet.keys {
+                info!("Get key: {key}");
+                let value;
+                if key.starts_with("_read_") {
+                    let inner_key = &key[6..];
+                    let parts = inner_key.split("_");
+                    if inner_key.starts_with("hints_") {
+                        value = serde_json::to_value(&Vec::<()>::new()).unwrap();
+                    } else if inner_key.starts_with("slot_data_") {
+                        value = serde_json::to_value(&HashMap::<String, ()>::new()).unwrap();
+                    } else if inner_key.starts_with("item_name_groups_") {
+                        value = serde_json::to_value(&HashMap::<String, ()>::new()).unwrap();
+                    } else if inner_key.starts_with("location_name_groups_") {
+                        value = serde_json::to_value(&HashMap::<String, ()>::new()).unwrap();
+                    } else if inner_key.starts_with("client_status_") {
+                        value = serde_json::to_value(&0).unwrap();
+                    } else if inner_key.starts_with("race_mode_") {
+                        value = serde_json::to_value(&0).unwrap();
+                    } else {
+                        value = serde_json::to_value(&None::<()>).unwrap();
+                    }
+                } else {
+                    value = serde_json::to_value(&None::<()>).unwrap();
+                }
+                map.insert(key.clone(), value);
+            }
+
+            tx.send(RetrievedPacket { keys: map }).await;
+        }
+        ClientServerPacket::SetNotify(set_notify_packet) => {}
+        ClientServerPacket::GetDataPackage(get_data_package_packet) => {
+            if get_data_package_packet.games.is_empty() {
+                return Ok(());
+            }
+
+            let mut datapackages = db::room_datapackage(db, room_id).await?;
+            datapackages.retain(|game, _| get_data_package_packet.games.contains(game));
+            tx.send(DataPackagePacket {
+                data: DataPackagePacketData {
+                    games: datapackages
+                }
+            }).await;
+            return Ok(())
+        }
     }
 
     Ok(())

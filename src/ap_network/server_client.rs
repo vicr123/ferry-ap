@@ -1,0 +1,168 @@
+use crate::ap_network::{NetworkVersion, Permissions};
+use crate::multiworld_parsing::SlotType;
+use serde::Serialize;
+use serde_json::Value;
+use std::collections::HashMap;
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "cmd", rename_all = "PascalCase")]
+pub enum ServerClientPacket {
+    RoomInfo(RoomInfoPacket),
+    ConnectionRefused(ConnectionRefusedPacket),
+    Connected(ConnectedPacket),
+    Retrieved(RetrievedPacket),
+    DataPackage(DataPackagePacket)
+}
+
+#[derive(Debug, Serialize)]
+pub struct RoomInfoPacket {
+    pub version: NetworkVersion,
+    pub generator_version: NetworkVersion,
+    pub tags: Vec<String>,
+    pub password: bool,
+    pub permissions: Permissions,
+    pub hint_cost: i64,
+    pub location_check_points: i64,
+    pub games: Vec<String>,
+    pub datapackage_checksums: HashMap<String, String>,
+    pub seed_name: String,
+    pub time: f64,
+}
+
+impl Into<ServerClientPacket> for RoomInfoPacket {
+    fn into(self) -> ServerClientPacket {
+        ServerClientPacket::RoomInfo(self)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ConnectionRefusedPacket {
+    pub errors: Vec<ConnectionRefusalReason>,
+}
+
+impl Into<ServerClientPacket> for ConnectionRefusedPacket {
+    fn into(self) -> ServerClientPacket {
+        ServerClientPacket::ConnectionRefused(self)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ConnectedPacket {
+    pub team: i64,
+    pub slot: i64,
+    pub players: Vec<NetworkPlayer>,
+    pub missing_locations: Vec<i64>,
+    pub checked_locations: Vec<i64>,
+    pub slot_data: HashMap<String, Value>,
+    pub slot_info: HashMap<i64, NetworkSlot>,
+    pub hint_points: i64,
+}
+
+impl Into<ServerClientPacket> for ConnectedPacket {
+    fn into(self) -> ServerClientPacket {
+        ServerClientPacket::Connected(self)
+    }
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "PascalCase")]
+pub enum ConnectionRefusalReason {
+    InvalidSlot,
+    InvalidGame,
+    IncompatibleVersion,
+    InvalidPassword,
+    InvalidItemsHandling,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(into = "NetworkPlayerProxy")]
+pub struct NetworkPlayer {
+    pub team: i64,
+    pub slot: i64,
+    pub alias: String,
+    pub name: String,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(into = "NetworkSlotProxy")]
+pub struct NetworkSlot {
+    pub name: String,
+    pub game: String,
+    pub r#type: SlotType,
+}
+
+#[derive(Serialize)]
+struct NetworkPlayerProxy {
+    pub team: i64,
+    pub slot: i64,
+    pub alias: String,
+    pub name: String,
+    pub class: String,
+}
+
+impl From<NetworkPlayer> for NetworkPlayerProxy {
+    fn from(value: NetworkPlayer) -> Self {
+        Self {
+            team: value.team,
+            slot: value.slot,
+            alias: value.alias,
+            name: value.name,
+            class: "NetworkPlayer".into(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct NetworkSlotProxy {
+    pub name: String,
+    pub game: String,
+    pub r#type: i64,
+    pub group_members: Vec<i64>,
+    pub class: String,
+}
+
+impl From<NetworkSlot> for NetworkSlotProxy {
+    fn from(value: NetworkSlot) -> Self {
+        NetworkSlotProxy {
+            name: value.name,
+            game: value.game,
+            r#type: match value.r#type {
+                SlotType::Spectator => 0,
+                SlotType::Player => 1,
+                SlotType::Group { .. } => 2,
+            },
+            group_members: match value.r#type {
+                SlotType::Group { group_members } => group_members.to_vec(),
+                _ => vec![],
+            },
+            class: "NetworkSlot".into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct RetrievedPacket {
+    pub keys: HashMap<String, Value>
+}
+
+impl From<RetrievedPacket> for ServerClientPacket {
+    fn from(value: RetrievedPacket) -> Self {
+        ServerClientPacket::Retrieved(value)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct DataPackagePacket {
+    pub data: DataPackagePacketData
+}
+
+#[derive(Debug, Serialize)]
+pub struct DataPackagePacketData {
+    pub games: HashMap<String, Value>
+}
+
+impl From<DataPackagePacket> for ServerClientPacket {
+    fn from(value: DataPackagePacket) -> Self {
+        ServerClientPacket::DataPackage(value)
+    }
+}

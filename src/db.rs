@@ -7,7 +7,7 @@ use axum::body::Bytes;
 use chrono::Local;
 use runzip::{ReadAt, ZipExtractor};
 use serde::Serialize;
-use serde_json::from_value;
+use serde_json::{from_value, Value};
 use sqlx::{Executor, Pool, Postgres, QueryBuilder, Row, Statement};
 use tracing::info;
 use uuid::Uuid;
@@ -270,7 +270,7 @@ pub async fn get_room(db: Pool<Postgres>, room: &[u8]) -> anyhow::Result<GetRoom
             row.try_get("generator_version_build")?,
         ),
 
-        games
+        games,
     })
 }
 
@@ -291,4 +291,16 @@ pub async fn room_players(db: Pool<Postgres>, room: &[u8]) -> anyhow::Result<Vec
         name: row.try_get("name")?,
         game: row.try_get("game")?,
     })).collect()
+}
+
+pub async fn room_datapackage(db: Pool<Postgres>, room: &[u8]) -> anyhow::Result<HashMap<String, Value>> {
+    let datapackages = sqlx::query("SELECT room_id, game, datapackage_checksum, datapackage_data FROM rooms.datapackages WHERE datapackages.room_id = $1")
+        .bind(room)
+        .fetch_all(&db)
+        .await?;
+
+    datapackages.into_iter().map(|row| Ok((
+        row.try_get("game")?,
+        serde_json::from_slice(row.try_get("datapackage_data")?)?,
+    ))).collect()
 }
