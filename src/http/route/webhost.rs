@@ -1,16 +1,39 @@
-use axum::extract::{Multipart, State};
+use crate::http::route::RouterState;
+use axum::extract::{Multipart, Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::{Json, Router};
 use axum::routing::{get, post};
-use serde::Serialize;
+use axum::{Json, Router};
+use axum_openapi3::utoipa::IntoParams;
+use axum_openapi3::utoipa::openapi::{InfoBuilder, OpenApiBuilder};
+use axum_openapi3::{AddRoute, build_openapi, endpoint};
+use ferry_ap::db;
+use ferry_ap::db::{GetSeedResponse, create_seed};
+use serde::{Deserialize, Serialize};
 use tracing::error;
+use utoipa::ToSchema;
 use uuid::Uuid;
-use ferry_ap::db::create_seed;
-use crate::http::route::RouterState;
 
 pub fn create_webhost_router() -> Router<RouterState> {
-    Router::<RouterState>::new().route("/", get(|| async { "ferry" })).route("/api/seed", post(post_seed)).route("/api/seed/{uuid}", get(get_seed))
+    Router::<RouterState>::new()
+        .route("/", get(|| async { "ferry" }))
+        .add(openapi())
+        .add(post_seed())
+        .add(get_seed())
+        .add(create_room_from_seed())
+}
+
+#[endpoint(
+    method = "GET",
+    path = "/api/openapi",
+    description = "Get openapi schema"
+)]
+async fn openapi(_: State<RouterState>) -> impl IntoResponse {
+    let openapi = build_openapi(|| {
+        OpenApiBuilder::new().info(InfoBuilder::new().title("Ferry").version("0.1"))
+    });
+
+    Json(openapi)
 }
 
 #[derive(Serialize)]
@@ -18,10 +41,25 @@ struct PostSeedResponse {
     seed_uuid: String,
 }
 
-async fn post_seed(state: State<RouterState>, mut multipart: Multipart) -> Result<Json<PostSeedResponse>, StatusCode> {
-    while let Some(field) = multipart.next_field().await.map_err(|_| StatusCode::BAD_REQUEST)? {
+#[endpoint(
+    method = "POST",
+    path = "/api/seed",
+    description = "Import a seed into the multiworld server"
+)]
+async fn post_seed(
+    state: State<RouterState>,
+    mut multipart: Multipart,
+) -> Result<Json<PostSeedResponse>, StatusCode> {
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?
+    {
         if field.name().is_some_and(|name| name == "file") {
-            let bytes = field.bytes().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+            let bytes = field
+                .bytes()
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             let seed_uuid = create_seed(state.db.clone(), &bytes).await.map_err(|e| {
                 error!("Error importing seed: {}", e);
                 StatusCode::INTERNAL_SERVER_ERROR
@@ -29,13 +67,54 @@ async fn post_seed(state: State<RouterState>, mut multipart: Multipart) -> Resul
 
             return Ok(Json(PostSeedResponse {
                 seed_uuid: seed_uuid.to_string(),
-            }))
+            }));
         }
     }
 
     Err(StatusCode::BAD_REQUEST)
 }
 
-async fn get_seed(state: State<RouterState>) -> Result<(), StatusCode> {
-    Err(StatusCode::NOT_FOUND)
+#[derive(Deserialize, ToSchema)]
+struct SeedPath {
+    seed: String,
+}
+
+#[endpoint(
+    method = "GET",
+    path = "/api/seed/{seed}",
+    description = "Get information about an uploaded seed"
+)]
+async fn get_seed(
+    state: State<RouterState>,
+    Path(SeedPath { seed }): Path<SeedPath>,
+) -> Result<Json<GetSeedResponse>, StatusCode> {
+    let seed = Uuid::parse_str(&seed).map_err(|_| StatusCode::NOT_FOUND)?;
+    let seed_details = db::get_seed(state.db.clone(), &seed)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    Ok(Json(seed_details))
+}
+
+#[derive(Serialize)]
+struct CreateRoomFromSeedResponse {
+    room_id: String,
+}
+
+#[endpoint(
+    method = "POST",
+    path = "/api/seed/{seed}",
+    description = "Get information about an uploaded seed"
+)]
+async fn create_room_from_seed(
+    state: State<RouterState>,
+    Path(SeedPath { seed }): Path<SeedPath>,
+) -> Result<Json<CreateRoomFromSeedResponse>, StatusCode> {
+    let seed = Uuid::parse_str(&seed).map_err(|_| StatusCode::NOT_FOUND)?;
+    let room_details = db::create_room(state.db.clone(), &seed)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+
+    Ok(Json(CreateRoomFromSeedResponse {
+        room_id: format!("{:X?}", room_details),
+    }))
 }

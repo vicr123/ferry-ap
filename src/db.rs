@@ -1,12 +1,14 @@
+use crate::multiworld_parsing::Multiworld;
+use crate::util::hash_password;
 use async_trait::async_trait;
 use axum::body::Bytes;
 use chrono::Local;
 use runzip::{ReadAt, ZipExtractor};
+use serde::Serialize;
 use serde_json::from_value;
-use sqlx::{Executor, Pool, Postgres, QueryBuilder, Statement};
+use sqlx::{Executor, Pool, Postgres, QueryBuilder, Row, Statement};
 use tracing::info;
 use uuid::Uuid;
-use crate::multiworld_parsing::Multiworld;
 
 struct SeedFile<'a>(&'a [u8]);
 
@@ -27,7 +29,10 @@ pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result
     let extractor = ZipExtractor::new(SeedFile(seed_file).into());
     let entries = extractor.list_files().await?;
 
-    let archipelago_file = entries.iter().find(|entry| entry.file_name.ends_with(".archipelago")).ok_or(anyhow::anyhow!("No archipelago file found"))?;
+    let archipelago_file = entries
+        .iter()
+        .find(|entry| entry.file_name.ends_with(".archipelago"))
+        .ok_or(anyhow::anyhow!("No archipelago file found"))?;
     let archipelago_file = extractor.extract_to_memory(archipelago_file).await?;
 
     let multiworld = Multiworld::new_from_archipelago_file(&archipelago_file)?;
@@ -35,7 +40,19 @@ pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result
 
     let uuid = Uuid::new_v4();
     let mut transaction = db.begin().await?;
-    sqlx::query("INSERT INTO seeds.seeds(id) VALUES ($1)").bind(uuid).execute(&mut *transaction).await?;
+    sqlx::query("INSERT INTO seeds.seeds(id, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)")
+        .bind(uuid)
+        .bind(hash_password(multiworld.server_options.password.as_deref())?)
+        .bind(hash_password(multiworld.server_options.server_password.as_deref())?)
+        .bind(multiworld.server_options.release_mode)
+        .bind(multiworld.server_options.collect_mode)
+        .bind(multiworld.server_options.remaining_mode)
+        .bind(multiworld.server_options.countdown_mode)
+        .bind(multiworld.server_options.hint_cost)
+        .bind(multiworld.server_options.location_check_points)
+        .bind(multiworld.server_options.disable_item_cheat)
+        .execute(&mut *transaction)
+        .await?;
 
     {
         let games_length = multiworld.datapackage.len();
@@ -143,4 +160,31 @@ pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result
     transaction.commit().await?;
 
     Ok(uuid)
+}
+
+#[derive(Serialize)]
+pub struct GetSeedResponse {
+    seed: String,
+    creation_time: chrono::DateTime<chrono::Utc>,
+    player_count: i64,
+}
+
+pub async fn get_seed(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<GetSeedResponse> {
+    let row = sqlx::query("SELECT id, creation, COUNT(*) AS player_count FROM seeds.seeds NATURAL JOIN seeds.players WHERE seeds.id = $1 GROUP BY seeds.id")
+        .bind(&seed)
+        .fetch_one(&db)
+        .await?;
+
+    Ok(GetSeedResponse {
+        seed: seed.to_string(),
+        creation_time: row.try_get("creation")?,
+        player_count: row.try_get("player_count")?,
+    })
+}
+
+pub async fn create_room(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<Vec<u8>> {
+    let row = sqlx::query("INSERT INTO rooms.rooms(seed, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat) SELECT $1, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat FROM seeds.seeds WHERE seeds.id = $1 RETURNING id")
+        .bind(&seed).fetch_one(&db).await?;
+
+    Ok(row.try_get("id")?)
 }

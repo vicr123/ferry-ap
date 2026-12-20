@@ -13,6 +13,7 @@ pub struct Multiworld {
     pub slot_info: HashMap<i64, SlotInfo>,
     pub connect_names: HashMap<String, (u8, i64)>,
     pub locations: HashMap<i64, HashMap<i64, Location>>,
+    pub server_options: ServerOptions,
     pub precollected_items: HashMap<i64, Box<[i64]>>,
     pub precollected_hints: HashMap<i64, Box<[i64]>>,
     pub version: (u8, u8, u8),
@@ -72,11 +73,46 @@ impl TryFrom<(String, String, Box<[i64]>, Box<[i64]>)> for SlotInfo {
     }
 }
 
+#[derive(Deserialize, Debug, Copy, Clone, sqlx::Type)]
+#[sqlx(type_name = "collect_release_modes", rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case")]
+pub enum ReleaseCollectMode {
+    Auto,
+    Enabled,
+    AutoEnabled,
+    Disabled,
+    Goal
+}
+
+#[derive(Deserialize, Debug, Copy, Clone, sqlx::Type)]
+#[sqlx(type_name = "countdown_modes", rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case")]
+pub enum CountdownMode {
+    Auto,
+    Enabled,
+    Disabled
+}
+
+#[derive(Deserialize, Debug, Copy, Clone, sqlx::Type)]
+#[sqlx(type_name = "remaining_modes", rename_all = "kebab-case")]
+#[serde(rename_all = "kebab-case")]
+pub enum RemainingMode {
+    Goal,
+    Enabled,
+    Disabled
+}
+
 #[derive(Deserialize, Debug)]
 pub struct ServerOptions {
     pub password: Option<String>,
+    pub server_password: Option<String>,
+    pub release_mode: ReleaseCollectMode,
+    pub collect_mode: ReleaseCollectMode,
+    pub countdown_mode: CountdownMode,
+    pub remaining_mode: RemainingMode,
     pub location_check_points: i64,
     pub hint_cost: i64,
+    pub disable_item_cheat: bool,
 }
 
 #[derive(Deserialize, Debug)]

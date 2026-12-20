@@ -1,3 +1,5 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
 CREATE TYPE collect_release_modes AS ENUM(
     'auto',
     'enabled',
@@ -13,12 +15,27 @@ CREATE TYPE remaining_modes AS ENUM(
     'disabled'
 );
 
+CREATE TYPE countdown_modes AS ENUM(
+    'auto',
+    'enabled',
+    'disabled'
+);
+
 CREATE SCHEMA seeds;
 
 CREATE TABLE seeds.seeds(
     id UUID DEFAULT uuidv4() PRIMARY KEY,
     creation TIMESTAMPTZ NOT NULL DEFAULT now(),
-    creator UUID
+    creator UUID,
+    password TEXT,
+    server_password TEXT,
+    release_mode collect_release_modes NOT NULL,
+    collect_mode collect_release_modes NOT NULL,
+    remaining_mode remaining_modes NOT NULL,
+    countdown_mode countdown_modes NOT NULL,
+    hint_cost BIGINT NOT NULL,
+    location_check_points BIGINT NOT NULL,
+    disable_item_cheat BOOLEAN NOT NULL
 );
 
 CREATE TABLE seeds.datapackages(
@@ -87,18 +104,28 @@ CREATE TABLE seeds.player_location_checks(
 
 CREATE SCHEMA rooms;
 
+CREATE FUNCTION generate_room_id() RETURNS BYTEA LANGUAGE plpgsql AS $$
+    DECLARE
+        room_count BIGINT;
+    BEGIN
+        SELECT COUNT(*) INTO room_count FROM rooms.rooms;
+        RETURN gen_random_bytes(2);
+    END
+$$;
+
 CREATE TABLE rooms.rooms(
-    id BYTEA UNIQUE,
+    id BYTEA UNIQUE DEFAULT generate_room_id(),
     seed UUID
         REFERENCES seeds.seeds(id)
         ON DELETE CASCADE,
     creation TIMESTAMPTZ NOT NULL DEFAULT now(),
     creator UUID,
     password TEXT, -- hash it?
+    server_password TEXT,
     release_mode collect_release_modes NOT NULL,
     collect_mode collect_release_modes NOT NULL,
     remaining_mode remaining_modes NOT NULL,
-    -- countdown_mode (unknown type) NOT NULL,
+    countdown_mode countdown_modes NOT NULL,
     hint_cost BIGINT NOT NULL,
     location_check_points BIGINT NOT NULL,
     disable_item_cheat BOOLEAN NOT NULL,
