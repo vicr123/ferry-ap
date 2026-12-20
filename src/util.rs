@@ -10,15 +10,12 @@ pub fn hash_password(password: Option<&str>) -> argon2::password_hash::Result<Op
 }
 
 pub fn check_password(password: Option<&str>, hashed_password: Option<&str>) -> argon2::password_hash::Result<bool> {
-    if password.is_none() && hashed_password.is_none() {
+    let Some(hashed_password) = hashed_password else {
+        // This is OK, no password is required.
         return Ok(true);
-    }
-
-    let Some(password) = password else {
-        return Ok(false);
     };
 
-    let Some(hashed_password) = hashed_password else {
+    let Some(password) = password else {
         return Ok(false);
     };
 

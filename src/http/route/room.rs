@@ -6,13 +6,17 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
 use ferry_ap::ap_network::{
-    ClientServerPacket, NetworkVersion, Permissions, RoomInfoPacket, ServerClientPacket,
+    ClientServerPacket, ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket,
+    NetworkPlayer, NetworkSlot, NetworkVersion, Permissions, RoomInfoPacket, ServerClientPacket,
 };
 use ferry_ap::db;
+use ferry_ap::multiworld_parsing::SlotType;
+use ferry_ap::util::check_password;
 use ferry_ap::word_list::from_words;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use itertools::Itertools;
+use sqlx::{Pool, Postgres};
 use std::collections::HashMap;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
@@ -29,14 +33,14 @@ pub fn create_room_router() -> Router<WsRouteState> {
 
 struct ArchipelagoIncomingWs {
     rx: SplitStream<WebSocket>,
-    pending_messages: Vec<ClientServerPacket>
+    pending_messages: Vec<ClientServerPacket>,
 }
 
 impl ArchipelagoIncomingWs {
     pub fn new(rx: SplitStream<WebSocket>) -> Self {
         Self {
             rx,
-            pending_messages: Vec::new()
+            pending_messages: Vec::new(),
         }
     }
 
@@ -61,8 +65,9 @@ impl ArchipelagoIncomingWs {
             Ok(packet) => packet,
             Err(e) => {
                 error!("Failed to deserialize incoming message: {}", e);
+                error!("Incoming message was: {}", message);
                 return None;
-            },
+            }
         };
 
         Some(self.pending_messages.remove(0))
@@ -104,6 +109,14 @@ impl ArchipelagoOutgoingWs {
     }
 }
 
+enum WsState {
+    Connected,
+    Authenticated {
+        items_handling: u8,
+        tags: Vec<String>,
+    },
+}
+
 pub async fn ws_handler(
     state: State<WsRouteState>,
     ws: WebSocketUpgrade,
@@ -143,7 +156,7 @@ pub async fn ws_handler(
                     room.generator_version.2,
                 ),
                 tags: vec!["ferry".into()],
-                password: room.password,
+                password: room.password.is_some(),
                 permissions: Permissions {
                     collect: room.collect_mode,
                     release: room.release_mode,
@@ -168,17 +181,118 @@ pub async fn ws_handler(
 
         tokio::spawn({
             let cancellation_token = cancellation_token.clone();
+            let db = state.router.db.clone();
+            let ws_tx = ws_tx.clone();
             async move {
+                let mut state = WsState::Connected;
+
                 while let Some(message) = ws_rx.next().await {
                     if cancellation_token.is_cancelled() {
                         break;
                     }
 
-                    info!("Received message: {:?}", message);
+                    if let Err(e) =
+                        process_packet(message, &room_id, db.clone(), &mut state, ws_tx.clone())
+                            .await
+                    {
+                        error!("Error processing packet from ws handler: {e}");
+                        break;
+                    }
                 }
 
                 cancellation_token.cancel();
             }
         });
     }))
+}
+
+async fn process_packet(
+    packet: ClientServerPacket,
+    room_id: &[u8],
+    db: Pool<Postgres>,
+    state: &mut WsState,
+    tx: ArchipelagoOutgoingWs,
+) -> anyhow::Result<()> {
+    match &packet {
+        ClientServerPacket::Connect(connect_packet) => {
+            if let WsState::Connected = state {
+                let room = db::get_room(db.clone(), &room_id).await?;
+                if !check_password(connect_packet.password.as_deref(), room.password.as_deref())? {
+                    tx.send(ConnectionRefusedPacket {
+                        errors: vec![ConnectionRefusalReason::InvalidPassword],
+                    })
+                    .await;
+
+                    return Ok(());
+                }
+
+                let room_players = db::room_players(db.clone(), &room_id).await?;
+
+                let Some(player) = room_players
+                    .iter()
+                    .find(|player| player.name == connect_packet.name)
+                else {
+                    tx.send(ConnectionRefusedPacket {
+                        errors: vec![ConnectionRefusalReason::InvalidSlot],
+                    })
+                    .await;
+
+                    return Ok(());
+                };
+
+                let game_required = connect_packet
+                    .tags
+                    .iter()
+                    .all(|tag| !matches!(tag.as_str(), "HintGame" | "Tracker" | "TextOnly"));
+                if game_required && connect_packet.game != player.game {
+                    tx.send(ConnectionRefusedPacket {
+                        errors: vec![ConnectionRefusalReason::InvalidGame],
+                    })
+                    .await;
+
+                    return Ok(());
+                }
+
+                *state = WsState::Authenticated {
+                    items_handling: connect_packet.items_handling,
+                    tags: connect_packet.tags.clone(),
+                };
+
+                tx.send(ConnectedPacket {
+                    team: 0,
+                    slot: player.number,
+                    players: room_players
+                        .iter()
+                        .map(|player| NetworkPlayer {
+                            team: 0,
+                            slot: player.number,
+                            alias: Default::default(),
+                            name: player.name.clone(),
+                        })
+                        .collect(),
+                    missing_locations: vec![],
+                    checked_locations: vec![],
+                    slot_data: HashMap::new(),
+                    slot_info: room_players
+                        .iter()
+                        .map(|player| {
+                            (
+                                player.number,
+                                NetworkSlot {
+                                    name: player.name.clone(),
+                                    game: player.game.clone(),
+                                    slot_type: SlotType::Player, // TODO
+                                },
+                            )
+                        })
+                        .collect(),
+                    hint_points: 0,
+                })
+                .await;
+            }
+        }
+        ClientServerPacket::ConnectUpdate => {}
+    }
+
+    Ok(())
 }

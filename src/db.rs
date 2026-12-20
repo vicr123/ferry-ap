@@ -38,7 +38,6 @@ pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result
     let archipelago_file = extractor.extract_to_memory(archipelago_file).await?;
 
     let multiworld = Multiworld::new_from_archipelago_file(&archipelago_file)?;
-    info!("{:?}", multiworld);
 
     let uuid = Uuid::new_v4();
     let mut transaction = db.begin().await?;
@@ -232,8 +231,8 @@ pub async fn create_room(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<Vec<
 pub struct GetRoomResponse {
     pub seed: Uuid,
     pub seed_name: String,
-    pub password: bool,
-    pub server_password: bool,
+    pub password: Option<String>,
+    pub server_password: Option<String>,
     pub release_mode: ReleaseCollectMode,
     pub collect_mode: ReleaseCollectMode,
     pub remaining_mode: RemainingMode,
@@ -257,8 +256,8 @@ pub async fn get_room(db: Pool<Postgres>, room: &[u8]) -> anyhow::Result<GetRoom
     Ok(GetRoomResponse {
         seed,
         seed_name: row.try_get("seed_name")?,
-        password: row.try_get::<Option<String>, _>("password")?.is_some(),
-        server_password: row.try_get::<Option<String>, _>("server_password")?.is_some(),
+        password: row.try_get("password")?,
+        server_password: row.try_get("server_password")?,
         release_mode: row.try_get("release_mode")?,
         collect_mode: row.try_get("collect_mode")?,
         remaining_mode: row.try_get("remaining_mode")?,

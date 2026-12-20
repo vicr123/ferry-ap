@@ -2,7 +2,6 @@ use anyhow::anyhow;
 use flate2::read::ZlibDecoder;
 use serde::{Deserialize, Serialize};
 use serde_pickle::{DeOptions, Value};
-use serde_repr::{Deserialize_repr, Serialize_repr};
 use std::collections::HashMap;
 use thiserror::Error;
 
@@ -45,7 +44,7 @@ pub struct SlotInfo {
     pub r#type: SlotType,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[repr(u8)]
 pub enum SlotType {
     Spectator,
