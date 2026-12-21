@@ -3,6 +3,7 @@ pub mod route;
 use sqlx::{Pool, Postgres};
 use tokio::net::{TcpListener, UnixListener};
 use tracing::{error, info};
+use ferry_ap::db::DbWrapper;
 use crate::Args;
 use crate::config::Listen;
 use crate::http::route::{setup_routes, RouterState};
@@ -11,7 +12,7 @@ pub async fn start_web_server(config: &crate::config::Config, db: Pool<Postgres>
     let mut handles = Vec::new();
     
     let router_state = RouterState {
-        db,
+        db: DbWrapper::new(db),
         room_broker: Default::default()
     };
     let app = setup_routes(config).with_state(router_state);

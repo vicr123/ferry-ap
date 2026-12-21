@@ -8,11 +8,12 @@ use axum_openapi3::utoipa::IntoParams;
 use axum_openapi3::utoipa::openapi::{InfoBuilder, OpenApiBuilder};
 use axum_openapi3::{AddRoute, build_openapi, endpoint};
 use ferry_ap::db;
-use ferry_ap::db::{GetSeedResponse, create_seed};
+use ferry_ap::db::{create_seed};
 use serde::{Deserialize, Serialize};
 use tracing::error;
 use utoipa::ToSchema;
 use uuid::Uuid;
+use ferry_ap::db::seed::GetSeedResponse;
 use ferry_ap::word_list::to_words;
 
 pub fn create_webhost_router() -> Router<RouterState> {
@@ -61,7 +62,7 @@ async fn post_seed(
                 .bytes()
                 .await
                 .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-            let seed_uuid = create_seed(state.db.clone(), &bytes).await.map_err(|e| {
+            let seed_uuid = create_seed(state.db.db(), &bytes).await.map_err(|e| {
                 error!("Error importing seed: {}", e);
                 StatusCode::INTERNAL_SERVER_ERROR
             })?;
@@ -90,7 +91,7 @@ async fn get_seed(
     Path(SeedPath { seed }): Path<SeedPath>,
 ) -> Result<Json<GetSeedResponse>, StatusCode> {
     let seed = Uuid::parse_str(&seed).map_err(|_| StatusCode::NOT_FOUND)?;
-    let seed_details = db::get_seed(state.db.clone(), &seed)
+    let seed_details = state.db.seed(&seed).get_seed()
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
     Ok(Json(seed_details))
@@ -111,7 +112,7 @@ async fn create_room_from_seed(
     Path(SeedPath { seed }): Path<SeedPath>,
 ) -> Result<Json<CreateRoomFromSeedResponse>, StatusCode> {
     let seed = Uuid::parse_str(&seed).map_err(|_| StatusCode::NOT_FOUND)?;
-    let room_id = db::create_room(state.db.clone(), &seed)
+    let room_id = db::create_room(state.db.db(), &seed)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
 

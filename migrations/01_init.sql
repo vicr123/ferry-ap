@@ -42,6 +42,14 @@ CREATE TABLE seeds.seeds(
     generator_version_build BIGINT NOT NULL
 );
 
+CREATE TABLE seeds.admins(
+    seed UUID
+        REFERENCES seeds.seeds(id)
+        ON DELETE CASCADE,
+    administrator UUID,
+    PRIMARY KEY (seed, administrator)
+);
+
 CREATE TABLE seeds.datapackages(
     game TEXT,
     checksum TEXT,
@@ -134,6 +142,14 @@ CREATE TABLE rooms.rooms(
     location_check_points BIGINT NOT NULL,
     disable_item_cheat BOOLEAN NOT NULL,
     PRIMARY KEY (id, seed)
+);
+
+CREATE TABLE rooms.admins(
+    room BYTEA
+        REFERENCES rooms.rooms(id)
+        ON DELETE CASCADE,
+    administrator UUID,
+    PRIMARY KEY (room, administrator)
 );
 
 CREATE TABLE rooms.players(

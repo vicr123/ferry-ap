@@ -33,6 +33,8 @@ use tokio::sync::RwLock;
 use tokio::sync::broadcast::Sender;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
+use ferry_ap::db::DbWrapper;
+use ferry_ap::db::room::RoomWrapper;
 
 #[derive(Clone)]
 pub struct WsRouteState {
@@ -69,7 +71,7 @@ impl ArchipelagoIncomingWs {
         let Ok(message) = message else {
             return None;
         };
-        
+
         let message = message.into_data();
 
         self.pending_messages = match serde_json::from_slice(&message) {
@@ -137,7 +139,9 @@ pub async fn ws_handler(
     ws: WebSocketUpgrade,
 ) -> Result<impl IntoResponse, StatusCode> {
     let room_id = from_words(&state.room).map_err(|_| StatusCode::NOT_FOUND)?;
-    let room_players = db::room_players(state.router.db.clone(), &room_id)
+
+    let db_room = state.router.db.room(&room_id);
+    let room_players = db_room.clone().room_players()
         .await
         .map_err(|e| {
             error!("Tried to get room players for room {}: {e:?}", state.room);
@@ -147,7 +151,7 @@ pub async fn ws_handler(
         return Err(StatusCode::NOT_FOUND);
     }
 
-    let room = db::get_room(state.router.db.clone(), &room_id)
+    let room = db_room.clone().get_room()
         .await
         .map_err(|e| {
             error!("Tried to get room for room {}: {e:?}", state.room);
@@ -310,16 +314,17 @@ pub async fn ws_handler(
 async fn process_packet(
     packet: ClientServerPacket,
     room_id: &[u8],
-    db: Pool<Postgres>,
+    db: DbWrapper,
     tx_room: Sender<BrokerMessage>,
     state: &Arc<RwLock<WsState>>,
     tx: ArchipelagoOutgoingWs,
 ) -> anyhow::Result<()> {
+    let db_room = db.room(&room_id);
     let mut state = state.write().await;
     match packet {
         ClientServerPacket::Connect(connect_packet) => {
             if let WsState::Connected = *state {
-                let room = db::get_room(db.clone(), &room_id).await?;
+                let room = db_room.clone().get_room().await?;
                 if !check_password(connect_packet.password.as_deref(), room.password.as_deref())? {
                     tx.send(ConnectionRefusedPacket {
                         errors: vec![ConnectionRefusalReason::InvalidPassword],
@@ -329,7 +334,7 @@ async fn process_packet(
                     return Ok(());
                 }
 
-                let room_players = db::room_players(db.clone(), &room_id).await?;
+                let room_players = db_room.clone().room_players().await?;
 
                 let Some(player) = room_players
                     .iter()
@@ -356,7 +361,7 @@ async fn process_packet(
                     return Ok(());
                 }
 
-                let locations = db::locations(db.clone(), &room_id, player.number).await?;
+                let locations = db_room.clone().locations(player.number).await?;
 
                 *state = WsState::Authenticated {
                     team_number: 0,
@@ -421,7 +426,7 @@ async fn process_packet(
                 })
                 .await;
 
-                sync_all_items(db.clone(), &room_id, player.number, tx.clone()).await?;
+                sync_all_items(db_room.clone(), player.number, tx.clone()).await?;
             }
         }
         ClientServerPacket::ConnectUpdate(connect_update_packet) => {
@@ -437,7 +442,7 @@ async fn process_packet(
         }
         ClientServerPacket::Sync => {
             if let WsState::Authenticated { slot_number, .. } = *state {
-                sync_all_items(db.clone(), &room_id, slot_number, tx.clone()).await?;
+                sync_all_items(db_room.clone(), slot_number, tx.clone()).await?;
             }
         }
         ClientServerPacket::Get(get_packet) => {
@@ -445,7 +450,7 @@ async fn process_packet(
 
             for key in &get_packet.keys {
                 info!("Get key: {key}");
-                let (value, _) = get_datastorage_value(db.clone(), &room_id, key).await?;
+                let (value, _) = get_datastorage_value(db_room.clone(), key).await?;
                 map.insert(key.clone(), value);
             }
 
@@ -464,7 +469,7 @@ async fn process_packet(
                 subscribed_datastorage_keys.extend(set_notify_packet.keys.iter().cloned());
 
                 for key in set_notify_packet.keys {
-                    let (value, slot) = get_datastorage_value(db.clone(), &room_id, &key).await?;
+                    let (value, slot) = get_datastorage_value(db_room.clone(), &key).await?;
                     tx.send(SetReplyPacket {
                         key,
                         slot,
@@ -481,7 +486,7 @@ async fn process_packet(
                 return Ok(());
             }
 
-            let mut datapackages = db::room_datapackage(db, room_id).await?;
+            let mut datapackages = db_room.room_datapackage().await?;
             datapackages.retain(|game, _| get_data_package_packet.games.contains(game));
             tx.send(DataPackagePacket {
                 data: DataPackagePacketData {
@@ -495,9 +500,7 @@ async fn process_packet(
             if let WsState::Authenticated { slot_number, .. } = *state {
                 let mut old_value = Value::Null;
                 let mut new_value = Value::Null;
-                db::room_write_datastorage(
-                    db,
-                    room_id,
+                db_room.room_write_datastorage(
                     &set_packet.key,
                     set_packet.default.clone(),
                     |mut value| {
@@ -537,9 +540,7 @@ async fn process_packet(
         }
         ClientServerPacket::LocationScouts(location_scouts_packet) => {
             if let WsState::Authenticated { slot_number, .. } = *state {
-                let scouts = db::room_location_scouts(
-                    db.clone(),
-                    room_id,
+                let scouts = db_room.room_location_scouts(
                     slot_number,
                     location_scouts_packet.locations,
                 )
@@ -561,9 +562,7 @@ async fn process_packet(
         }
         ClientServerPacket::LocationChecks(location_checks_packet) => {
             if let WsState::Authenticated { slot_number, .. } = *state {
-                let results = db::check_locations(
-                    db.clone(),
-                    room_id,
+                let results = db_room.check_locations(
                     slot_number,
                     location_checks_packet.locations,
                 )
@@ -610,8 +609,7 @@ async fn process_packet(
 }
 
 async fn get_datastorage_value(
-    db: Pool<Postgres>,
-    room_id: &[u8],
+    db: RoomWrapper,
     key: &str,
 ) -> anyhow::Result<(Value, i64)> {
     let value;
@@ -622,7 +620,7 @@ async fn get_datastorage_value(
             return Ok((Value::Array(Vec::new()), 0));
         } else if inner_key.starts_with("slot_data_") {
             value = if let Ok(slot) = parts[2].parse::<i64>() {
-                let room_players = db::room_players(db.clone(), &room_id).await?;
+                let room_players = db.clone().room_players().await?;
                 if let Some(player) = room_players
                     .into_iter()
                     .find(|player| player.number == slot)
@@ -637,7 +635,7 @@ async fn get_datastorage_value(
         } else if inner_key.starts_with("item_name_groups_") {
             value = if let Some(game) = parts.get(3..) {
                 let game = game.join("_");
-                let datapackages = db::room_datapackage(db.clone(), room_id).await?;
+                let datapackages = db.clone().room_datapackage().await?;
                 if let Some(datapackage) = datapackages.get(&game) {
                     if let Some(datapackage) = datapackage.as_object() {
                         if let Some(item_name_groups) = datapackage.get("item_name_groups") {
@@ -657,7 +655,7 @@ async fn get_datastorage_value(
         } else if inner_key.starts_with("location_name_groups_") {
             value = if let Some(game) = parts.get(3..) {
                 let game = game.join("_");
-                let datapackages = db::room_datapackage(db.clone(), room_id).await?;
+                let datapackages = db.clone().room_datapackage().await?;
                 if let Some(datapackage) = datapackages.get(&game) {
                     if let Some(datapackage) = datapackage.as_object() {
                         if let Some(item_name_groups) = datapackage.get("location_name_groups") {
@@ -684,7 +682,7 @@ async fn get_datastorage_value(
 
         Ok((value, 0))
     } else {
-        let datastorage_contents = db::room_read_datastorage(db.clone(), room_id, &key).await?;
+        let datastorage_contents = db.room_read_datastorage(&key).await?;
         Ok((datastorage_contents.value, datastorage_contents.last_editor))
     }
 }
@@ -895,12 +893,11 @@ fn mutate_datastorage_value(
 }
 
 async fn sync_all_items(
-    db: Pool<Postgres>,
-    room_id: &[u8],
+    db: RoomWrapper,
     player_number: i64,
     tx: ArchipelagoOutgoingWs,
 ) -> anyhow::Result<()> {
-    let inventory = db::inventory(db.clone(), &room_id, player_number).await?;
+    let inventory = db.inventory(player_number).await?;
 
     // TODO: Respect items_handling
     tx.send(ReceivedItemsPacket {

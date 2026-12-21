@@ -13,13 +13,13 @@ use axum::routing::{any, get};
 use axum_extra::TypedHeader;
 use axum_extra::headers::Host;
 use regex::Regex;
-use sqlx::{Pool, Postgres};
 use tower::ServiceExt;
+use ferry_ap::db::DbWrapper;
 use crate::room_broker::RoomBroker;
 
 #[derive(Clone)]
 pub struct RouterState {
-    pub db: Pool<Postgres>,
+    pub db: DbWrapper,
     pub room_broker: Arc<RoomBroker>,
 }
 
