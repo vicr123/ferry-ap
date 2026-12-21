@@ -2,7 +2,7 @@ use crate::multiworld_parsing::{Multiworld, ReleaseCollectMode, RemainingMode};
 use crate::util::hash_password;
 use async_trait::async_trait;
 use axum::body::Bytes;
-use chrono::Local;
+use chrono::{Local, Utc};
 use runzip::{ReadAt, ZipExtractor};
 use serde::Serialize;
 use serde_json::{Value, from_value};
@@ -432,4 +432,107 @@ pub async fn room_location_scouts(
             })
         })
         .collect()
+}
+
+pub struct CheckResult {
+    pub index: i64,
+    pub sender_number: i64,
+    pub sender_location: i64,
+    pub receiver_number: i64,
+    pub receiver_item: i64,
+    pub item_flags: i64,
+}
+
+pub async fn check_locations(
+    db: Pool<Postgres>,
+    room: &[u8],
+    slot: i64,
+    locations: Vec<i64>,
+) -> anyhow::Result<Vec<CheckResult>> {
+    let result = sqlx::query("
+        INSERT INTO rooms.location_checks(room, seed, sender_number, sender_location, time)
+            SELECT $1, (SELECT rooms.seed FROM rooms.rooms WHERE rooms.id = $1), $2, *, now() FROM UNNEST($3::BIGINT[])
+            ON CONFLICT DO NOTHING
+            RETURNING sender_number, sender_location
+    ")
+        .bind(room)
+        .bind(slot)
+        .bind(locations)
+        .fetch_all(&db)
+        .await?;
+
+    let sender_numbers: Vec<i64> = result.iter().map(|row| row.get("sender_number")).collect();
+    let sender_locations: Vec<i64> = result.iter().map(|row| row.get("sender_location")).collect();
+
+    let result = sqlx::query("
+            SELECT player_inventory.index, locations.sender_number, locations.sender_location, locations.receiver_number, locations.receiver_item, locations.item_flags
+            FROM rooms.locations
+                JOIN (SELECT * FROM UNNEST($1::BIGINT[], $2::BIGINT[])) AS modified_rows(sender_number, sender_location)
+                    ON modified_rows.sender_number = locations.sender_number
+                    AND modified_rows.sender_location = locations.sender_location
+                JOIN rooms.player_inventory
+                    ON locations.room_id = player_inventory.room
+                        AND locations.receiver_number = player_inventory.player_number
+                        AND locations.receiver_item = player_inventory.item
+            WHERE rooms.locations.room_id = $3
+            ORDER BY player_inventory.index
+        ")
+        .bind(sender_numbers)
+        .bind(sender_locations)
+        .bind(room)
+        .fetch_all(&db)
+        .await?;
+
+    result
+        .iter()
+        .map(|row| {
+            Ok(CheckResult {
+                index: row.try_get("index")?,
+                sender_number: row.try_get("sender_number")?,
+                sender_location: row.try_get("sender_location")?,
+                receiver_number: row.try_get("receiver_number")?,
+                receiver_item: row.try_get("receiver_item")?,
+                item_flags: row.try_get("item_flags")?,
+            })
+        })
+        .collect()
+}
+
+pub struct LocationsResult {
+    pub sender_location: i64,
+    pub checked_at: Option<chrono::DateTime<Utc>>
+}
+
+pub async fn locations(db: Pool<Postgres>, room: &[u8], slot: i64) -> anyhow::Result<Vec<LocationsResult>> {
+    let result = sqlx::query("SELECT sender_location, receiver_number, receiver_item, time FROM rooms.locations WHERE room_id = $1 AND sender_number = $2")
+        .bind(room)
+        .bind(slot)
+        .fetch_all(&db)
+        .await?;
+
+    result.iter().map(|row| {
+        Ok(LocationsResult {
+            sender_location: row.try_get("sender_location")?,
+            checked_at: row.try_get("time")?,
+        })
+    }).collect()
+}
+
+pub async fn inventory(db: Pool<Postgres>, room: &[u8], slot: i64) -> anyhow::Result<Vec<CheckResult>> {
+    let result = sqlx::query("SELECT player_inventory.index, player_inventory.sender_number, player_inventory.sender_location, player_inventory.player_number, player_inventory.item, player_inventory.item_flags FROM rooms.player_inventory WHERE player_inventory.room = $1 AND player_inventory.player_number = $2")
+        .bind(room)
+        .bind(slot)
+        .fetch_all(&db)
+        .await?;
+
+    result.iter().map(|row| {
+        Ok(CheckResult {
+            index: row.try_get("index")?,
+            sender_number: row.try_get("sender_number")?,
+            sender_location: row.try_get("sender_location")?,
+            receiver_number: row.try_get("player_number")?,
+            receiver_item: row.try_get("item")?,
+            item_flags: row.try_get("item_flags")?,
+        })
+    }).collect()
 }

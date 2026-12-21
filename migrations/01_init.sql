@@ -168,7 +168,20 @@ CREATE VIEW rooms.datapackages AS
         NATURAL JOIN seeds.games
         JOIN seeds.datapackages ON games.datapackage_checksum = datapackages.checksum AND games.game = datapackages.game;
 
+CREATE VIEW rooms.locations AS
+    SELECT rooms.id AS room_id, player_location_checks.sender_number, player_location_checks.sender_location, player_location_checks.receiver_number, player_location_checks.receiver_item, player_location_checks.item_flags, location_checks.time
+    FROM rooms.rooms
+        JOIN seeds.player_location_checks ON player_location_checks.seed = rooms.seed
+        LEFT JOIN rooms.location_checks ON location_checks.seed = rooms.seed AND location_checks.sender_number = player_location_checks.sender_number and location_checks.sender_location = player_location_checks.sender_location;
+
 CREATE VIEW rooms.player_inventory AS
-    (SELECT rooms.id AS room, player_number, item, time FROM seeds.player_extra_inventory NATURAL JOIN rooms.rooms
-    UNION SELECT room, receiver_number, receiver_item, time FROM rooms.location_checks NATURAL JOIN seeds.player_location_checks)
+    SELECT
+        ROW_NUMBER() OVER (PARTITION BY subq.player_number ORDER BY time) - 1 AS index,
+        subq.*
+    FROM
+        (
+            SELECT rooms.id AS room, 0 AS sender_number, 0 AS sender_location, player_number, item, 0 AS item_flags, time FROM seeds.player_extra_inventory NATURAL JOIN rooms.rooms
+            UNION SELECT room_id, sender_number, sender_location, receiver_number, receiver_item, item_flags, time FROM rooms.locations
+        ) AS subq
+    WHERE subq.time IS NOT NULL
     ORDER BY time;

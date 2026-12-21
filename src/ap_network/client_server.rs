@@ -93,5 +93,5 @@ pub struct LocationScoutsPacket {
 
 #[derive(Debug, Deserialize)]
 pub struct LocationChecksPacket {
-    locations: Vec<i64>
+    pub locations: Vec<i64>
 }

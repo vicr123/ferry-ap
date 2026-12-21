@@ -13,7 +13,9 @@ pub enum ServerClientPacket {
     Retrieved(RetrievedPacket),
     DataPackage(DataPackagePacket),
     SetReply(SetReplyPacket),
-    LocationInfo(LocationInfoPacket)
+    LocationInfo(LocationInfoPacket),
+    ReceivedItems(ReceivedItemsPacket),
+    RoomUpdate(RoomUpdatePacket),
 }
 
 #[derive(Debug, Serialize)]
@@ -227,5 +229,29 @@ pub struct LocationInfoPacket {
 impl From<LocationInfoPacket> for ServerClientPacket {
     fn from(value: LocationInfoPacket) -> Self {
         ServerClientPacket::LocationInfo(value)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct ReceivedItemsPacket {
+    pub index: i64,
+    pub items: Vec<NetworkItem>
+}
+
+impl From<ReceivedItemsPacket> for ServerClientPacket {
+    fn from(value: ReceivedItemsPacket) -> Self {
+        ServerClientPacket::ReceivedItems(value)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct RoomUpdatePacket {
+    pub players: Option<Vec<NetworkPlayer>>,
+    pub checked_locations: Option<Vec<i64>>
+}
+
+impl From<RoomUpdatePacket> for ServerClientPacket {
+    fn from(value: RoomUpdatePacket) -> Self {
+        ServerClientPacket::RoomUpdate(value)
     }
 }

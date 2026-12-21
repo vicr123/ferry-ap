@@ -14,7 +14,8 @@ use ferry_ap::ap_network::client_server::{
 use ferry_ap::ap_network::server_client::{
     ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket,
     DataPackagePacketData, LocationInfoPacket, NetworkItem, NetworkPlayer, NetworkSlot,
-    RetrievedPacket, RoomInfoPacket, ServerClientPacket, SetReplyPacket,
+    ReceivedItemsPacket, RetrievedPacket, RoomInfoPacket, RoomUpdatePacket, ServerClientPacket,
+    SetReplyPacket,
 };
 use ferry_ap::ap_network::{NetworkVersion, Permissions};
 use ferry_ap::db;
@@ -27,9 +28,10 @@ use itertools::Itertools;
 use serde_json::{Number, Value};
 use sqlx::{Pool, Postgres};
 use std::collections::{HashMap, HashSet};
-use std::ops::{BitAnd, BitOr, BitXor, Rem, Shl, Shr};
+use std::ops::{BitAnd, BitOr, BitXor, Deref, DerefMut, Rem, Shl, Shr};
 use std::str::FromStr;
 use std::sync::Arc;
+use tokio::sync::RwLock;
 use tokio::sync::broadcast::Sender;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
@@ -194,15 +196,69 @@ pub async fn ws_handler(
             return;
         }
 
-        tokio::spawn(async move { while let Ok(message) = rx.recv().await {} });
+        let room_state = Arc::new(RwLock::new(WsState::Connected));
 
         tokio::spawn({
             let cancellation_token = cancellation_token.clone();
             let db = state.router.db.clone();
             let ws_tx = ws_tx.clone();
+            let state = room_state.clone();
             async move {
-                let mut state = WsState::Connected;
+                while let Ok(message) = rx.recv().await {
+                    let state = state.read().await;
+                    match message {
+                        BrokerMessage::DataStorageChanged { .. } => {}
+                        BrokerMessage::ItemReceived {
+                            index,
+                            receiving_player,
+                            receiving_item,
+                            sending_location,
+                            sending_player,
+                            flags,
+                        } => {
+                            if let WsState::Authenticated { slot_number, .. } = *state {
+                                if receiving_player == slot_number {
+                                    // TODO: Respect items_handling
+                                    ws_tx
+                                        .send(ReceivedItemsPacket {
+                                            index,
+                                            items: vec![NetworkItem {
+                                                flags,
+                                                location: sending_location,
+                                                player: sending_player,
+                                                item: receiving_item,
+                                            }],
+                                        })
+                                        .await;
+                                }
+                            }
+                        }
+                        BrokerMessage::LocationChecked {
+                            sending_player,
+                            sending_location,
+                        } => {
+                            if let WsState::Authenticated { slot_number, .. } = *state {
+                                if sending_player == slot_number {
+                                    ws_tx
+                                        .send(RoomUpdatePacket {
+                                            players: None,
+                                            checked_locations: Some(vec![sending_location]),
+                                        })
+                                        .await;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        });
 
+        tokio::spawn({
+            let cancellation_token = cancellation_token.clone();
+            let db = state.router.db.clone();
+            let ws_tx = ws_tx.clone();
+            let state = room_state.clone();
+            async move {
                 while let Some(message) = ws_rx.next().await {
                     if cancellation_token.is_cancelled() {
                         break;
@@ -213,7 +269,7 @@ pub async fn ws_handler(
                         &room_id,
                         db.clone(),
                         tx.clone(),
-                        &mut state,
+                        &state,
                         ws_tx.clone(),
                     )
                     .await
@@ -234,12 +290,13 @@ async fn process_packet(
     room_id: &[u8],
     db: Pool<Postgres>,
     tx_room: Sender<BrokerMessage>,
-    state: &mut WsState,
+    state: &Arc<RwLock<WsState>>,
     tx: ArchipelagoOutgoingWs,
 ) -> anyhow::Result<()> {
+    let mut state = state.write().await;
     match packet {
         ClientServerPacket::Connect(connect_packet) => {
-            if let WsState::Connected = state {
+            if let WsState::Connected = *state {
                 let room = db::get_room(db.clone(), &room_id).await?;
                 if !check_password(connect_packet.password.as_deref(), room.password.as_deref())? {
                     tx.send(ConnectionRefusedPacket {
@@ -277,6 +334,8 @@ async fn process_packet(
                     return Ok(());
                 }
 
+                let locations = db::locations(db.clone(), &room_id, player.number).await?;
+
                 *state = WsState::Authenticated {
                     slot_number: player.number,
                     items_handling: connect_packet.items_handling,
@@ -296,8 +355,26 @@ async fn process_packet(
                             name: player.name.clone(),
                         })
                         .collect(),
-                    missing_locations: vec![],
-                    checked_locations: vec![],
+                    missing_locations: locations
+                        .iter()
+                        .filter_map(|location| {
+                            if location.checked_at.is_none() {
+                                Some(location.sender_location.clone())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect(),
+                    checked_locations: locations
+                        .iter()
+                        .filter_map(|location| {
+                            if location.checked_at.is_some() {
+                                Some(location.sender_location.clone())
+                            } else {
+                                None
+                            }
+                        })
+                        .collect(),
                     slot_data: if connect_packet.slot_data {
                         player.slot_data.clone()
                     } else {
@@ -319,6 +396,8 @@ async fn process_packet(
                     hint_points: 0,
                 })
                 .await;
+
+                sync_all_items(db.clone(), &room_id, player.number, tx.clone()).await?;
             }
         }
         ClientServerPacket::ConnectUpdate => {}
@@ -341,7 +420,7 @@ async fn process_packet(
             if let WsState::Authenticated {
                 subscribed_datastorage_keys,
                 ..
-            } = state
+            } = &mut *state
             {
                 subscribed_datastorage_keys.extend(set_notify_packet.keys.iter().cloned());
 
@@ -374,7 +453,7 @@ async fn process_packet(
             return Ok(());
         }
         ClientServerPacket::Set(set_packet) => {
-            if let WsState::Authenticated { slot_number, .. } = state {
+            if let WsState::Authenticated { slot_number, .. } = *state {
                 let mut old_value = Value::Null;
                 let mut new_value = Value::Null;
                 db::room_write_datastorage(
@@ -394,14 +473,14 @@ async fn process_packet(
                         new_value = value.clone();
                         Ok(value)
                     },
-                    *slot_number,
+                    slot_number,
                 )
                 .await?;
 
                 if set_packet.want_reply {
                     tx.send(SetReplyPacket {
                         key: set_packet.key.clone(),
-                        slot: *slot_number,
+                        slot: slot_number,
                         value: new_value.clone(),
                         original_value: old_value.clone(),
                         extra: set_packet.extra,
@@ -413,16 +492,16 @@ async fn process_packet(
                     key: set_packet.key,
                     value: new_value,
                     old_value,
-                    slot: *slot_number,
+                    slot: slot_number,
                 });
             }
         }
         ClientServerPacket::LocationScouts(location_scouts_packet) => {
-            if let WsState::Authenticated { slot_number, .. } = state {
+            if let WsState::Authenticated { slot_number, .. } = *state {
                 let scouts = db::room_location_scouts(
                     db.clone(),
                     room_id,
-                    *slot_number,
+                    slot_number,
                     location_scouts_packet.locations,
                 )
                 .await?;
@@ -441,13 +520,42 @@ async fn process_packet(
                 .await;
             }
         }
-        ClientServerPacket::LocationChecks(location_checks_packet) => {}
+        ClientServerPacket::LocationChecks(location_checks_packet) => {
+            if let WsState::Authenticated { slot_number, .. } = *state {
+                let results = db::check_locations(
+                    db.clone(),
+                    room_id,
+                    slot_number,
+                    location_checks_packet.locations,
+                )
+                .await?;
+
+                for result in results {
+                    let _ = tx_room.send(BrokerMessage::ItemReceived {
+                        index: result.index,
+                        sending_player: result.sender_number,
+                        sending_location: result.sender_location,
+                        receiving_player: result.receiver_number,
+                        receiving_item: result.receiver_item,
+                        flags: result.item_flags,
+                    });
+                    let _ = tx_room.send(BrokerMessage::LocationChecked {
+                        sending_player: result.sender_number,
+                        sending_location: result.sender_location,
+                    });
+                }
+            }
+        }
     }
 
     Ok(())
 }
 
-async fn get_datastorage_value(db: Pool<Postgres>, room_id: &[u8], key: &str) -> anyhow::Result<(Value, i64)> {
+async fn get_datastorage_value(
+    db: Pool<Postgres>,
+    room_id: &[u8],
+    key: &str,
+) -> anyhow::Result<(Value, i64)> {
     let value;
     if key.starts_with("_read_") {
         let inner_key = &key[6..];
@@ -474,9 +582,7 @@ async fn get_datastorage_value(db: Pool<Postgres>, room_id: &[u8], key: &str) ->
                 let datapackages = db::room_datapackage(db.clone(), room_id).await?;
                 if let Some(datapackage) = datapackages.get(&game) {
                     if let Some(datapackage) = datapackage.as_object() {
-                        if let Some(item_name_groups) =
-                            datapackage.get("item_name_groups")
-                        {
+                        if let Some(item_name_groups) = datapackage.get("item_name_groups") {
                             item_name_groups.clone()
                         } else {
                             serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
@@ -496,9 +602,7 @@ async fn get_datastorage_value(db: Pool<Postgres>, room_id: &[u8], key: &str) ->
                 let datapackages = db::room_datapackage(db.clone(), room_id).await?;
                 if let Some(datapackage) = datapackages.get(&game) {
                     if let Some(datapackage) = datapackage.as_object() {
-                        if let Some(item_name_groups) =
-                            datapackage.get("location_name_groups")
-                        {
+                        if let Some(item_name_groups) = datapackage.get("location_name_groups") {
                             item_name_groups.clone()
                         } else {
                             serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
@@ -522,8 +626,7 @@ async fn get_datastorage_value(db: Pool<Postgres>, room_id: &[u8], key: &str) ->
 
         Ok((value, 0))
     } else {
-        let datastorage_contents =
-            db::room_read_datastorage(db.clone(), room_id, &key).await?;
+        let datastorage_contents = db::room_read_datastorage(db.clone(), room_id, &key).await?;
         Ok((datastorage_contents.value, datastorage_contents.last_editor))
     }
 }
@@ -731,4 +834,30 @@ fn mutate_datastorage_value(
             }
         }
     })
+}
+
+async fn sync_all_items(
+    db: Pool<Postgres>,
+    room_id: &[u8],
+    player_number: i64,
+    tx: ArchipelagoOutgoingWs,
+) -> anyhow::Result<()> {
+    let inventory = db::inventory(db.clone(), &room_id, player_number).await?;
+
+    // TODO: Respect items_handling
+    tx.send(ReceivedItemsPacket {
+        index: 0,
+        items: inventory
+            .iter()
+            .map(|item| NetworkItem {
+                flags: item.item_flags,
+                location: item.sender_location,
+                player: item.sender_number,
+                item: item.receiver_item,
+            })
+            .collect(),
+    })
+    .await;
+
+    Ok(())
 }

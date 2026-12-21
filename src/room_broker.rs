@@ -17,6 +17,18 @@ pub enum BrokerMessage {
         value: Value,
         old_value: Value,
         slot: i64
+    },
+    LocationChecked {
+        sending_player: i64,
+        sending_location: i64
+    },
+    ItemReceived {
+        index: i64,
+        sending_player: i64,
+        sending_location: i64,
+        receiving_player: i64,
+        receiving_item: i64,
+        flags: i64
     }
 }
 
