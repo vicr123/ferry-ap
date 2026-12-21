@@ -54,7 +54,7 @@ pub struct ConnectedPacket {
     pub players: Vec<NetworkPlayer>,
     pub missing_locations: Vec<i64>,
     pub checked_locations: Vec<i64>,
-    pub slot_data: HashMap<String, Value>,
+    pub slot_data: Value,
     pub slot_info: HashMap<i64, NetworkSlot>,
     pub hint_points: i64,
 }

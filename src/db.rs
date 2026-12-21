@@ -284,10 +284,11 @@ pub struct RoomPlayers {
     pub number: i64,
     pub name: String,
     pub game: String,
+    pub slot_data: Value,
 }
 
 pub async fn room_players(db: Pool<Postgres>, room: &[u8]) -> anyhow::Result<Vec<RoomPlayers>> {
-    let players = sqlx::query("SELECT players.number, players.name, players.game FROM rooms.rooms JOIN seeds.seeds ON rooms.seed = seeds.id NATURAL JOIN seeds.players WHERE rooms.rooms.id = $1")
+    let players = sqlx::query("SELECT players.number, players.name, players.game, players.slot_data FROM rooms.rooms JOIN seeds.seeds ON rooms.seed = seeds.id NATURAL JOIN seeds.players WHERE rooms.rooms.id = $1")
         .bind(room)
         .fetch_all(&db)
         .await?;
@@ -299,6 +300,7 @@ pub async fn room_players(db: Pool<Postgres>, room: &[u8]) -> anyhow::Result<Vec
                 number: row.try_get("number")?,
                 name: row.try_get("name")?,
                 game: row.try_get("game")?,
+                slot_data: serde_json::from_slice(row.try_get("slot_data")?)?,
             })
         })
         .collect()
