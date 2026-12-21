@@ -228,10 +228,35 @@ pub async fn get_seed_games(
 }
 
 pub async fn create_room(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<Vec<u8>> {
-    let row = sqlx::query("INSERT INTO rooms.rooms(seed, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat) SELECT $1, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat FROM seeds.seeds WHERE seeds.id = $1 RETURNING id")
-        .bind(&seed).fetch_one(&db).await?;
+    let mut transaction = db.begin().await?;
 
-    Ok(row.try_get("id")?)
+    let row = sqlx::query("
+        INSERT INTO rooms.rooms(seed, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat)
+        SELECT $1, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat
+            FROM seeds.seeds
+            WHERE seeds.id = $1
+            RETURNING id
+    ")
+        .bind(&seed)
+        .fetch_one(&mut *transaction)
+        .await?;
+
+    let id = row.try_get("id")?;
+
+    sqlx::query("
+        INSERT INTO rooms.players(room, seed, player_number, ready, goal_reached)
+        SELECT $1, $2, players.number, false, false
+            FROM seeds.players
+            WHERE players.seed = $2
+    ")
+        .bind(&id)
+        .bind(&seed)
+        .execute(&mut *transaction)
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(id)
 }
 
 pub struct GetRoomResponse {
@@ -339,10 +364,10 @@ pub async fn room_read_datastorage(
     match sqlx::query(
         "SELECT value, last_editor FROM rooms.datastorage WHERE room = $1 AND key = $2",
     )
-    .bind(room)
-    .bind(key)
-    .fetch_one(&db)
-    .await
+        .bind(room)
+        .bind(key)
+        .fetch_one(&db)
+        .await
     {
         Ok(result) => Ok(ReadDatastorage {
             value: serde_json::from_slice(result.try_get("value")?)?,
@@ -376,10 +401,10 @@ pub async fn room_write_datastorage(
     let original_value = match sqlx::query(
         "SELECT * FROM rooms.datastorage WHERE room = $1 AND key = $2 FOR UPDATE",
     )
-    .bind(room)
-    .bind(key)
-    .fetch_one(&mut *transaction)
-    .await
+        .bind(room)
+        .bind(key)
+        .fetch_one(&mut *transaction)
+        .await
     {
         Ok(result) => serde_json::from_slice(result.try_get("value")?)?,
         Err(sqlx::Error::RowNotFound) => Value::Null,
@@ -500,7 +525,7 @@ pub async fn check_locations(
 
 pub struct LocationsResult {
     pub sender_location: i64,
-    pub checked_at: Option<chrono::DateTime<Utc>>
+    pub checked_at: Option<chrono::DateTime<Utc>>,
 }
 
 pub async fn locations(db: Pool<Postgres>, room: &[u8], slot: i64) -> anyhow::Result<Vec<LocationsResult>> {

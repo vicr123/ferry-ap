@@ -136,6 +136,23 @@ CREATE TABLE rooms.rooms(
     PRIMARY KEY (id, seed)
 );
 
+CREATE TABLE rooms.players(
+    room BYTEA,
+    seed UUID,
+    player_number BIGINT NOT NULL,
+    ready BOOLEAN NOT NULL,
+    goal_reached BOOLEAN NOT NULL,
+    PRIMARY KEY (room, seed, player_number),
+    CONSTRAINT fk_rooms
+        FOREIGN KEY (room, seed)
+            REFERENCES rooms.rooms(id, seed)
+            ON DELETE CASCADE,
+    CONSTRAINT fk_seeds_players
+        FOREIGN KEY (seed, player_number)
+            REFERENCES seeds.players(seed, number)
+            ON DELETE CASCADE
+);
+
 CREATE TABLE rooms.location_checks(
     room BYTEA,
     seed UUID,
