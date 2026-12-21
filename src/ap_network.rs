@@ -105,3 +105,77 @@ pub enum BounceOperator {
     #[default]
     Legacy
 }
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(try_from = "i64", into = "i64")]
+pub enum HintStatus {
+    Unspecified,
+    NoPriority,
+    Avoid,
+    Priority,
+    Found
+}
+
+impl TryFrom<i64> for HintStatus {
+    type Error = anyhow::Error;
+
+    fn try_from(value: i64) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(HintStatus::Unspecified),
+            10 => Ok(HintStatus::NoPriority),
+            20 => Ok(HintStatus::Avoid),
+            30 => Ok(HintStatus::Priority),
+            40 => Ok(HintStatus::Found),
+            _ => Err(anyhow::anyhow!("Invalid HintStatus value: {}", value))
+        }
+    }
+}
+
+impl From<HintStatus> for i64 {
+    fn from(value: HintStatus) -> Self {
+        match value {
+            HintStatus::Unspecified => 0,
+            HintStatus::NoPriority => 10,
+            HintStatus::Avoid => 20,
+            HintStatus::Priority => 30,
+            HintStatus::Found => 40
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(try_from = "i64", into = "i64")]
+pub enum ClientStatus {
+    Unknown,
+    Connected,
+    Ready,
+    Playing,
+    Goal
+}
+
+impl TryFrom<i64> for ClientStatus {
+    type Error = anyhow::Error;
+
+    fn try_from(value: i64) -> Result<Self, Self::Error> {
+        match value {
+            0 => Ok(ClientStatus::Unknown),
+            5 => Ok(ClientStatus::Connected),
+            10 => Ok(ClientStatus::Ready),
+            20 => Ok(ClientStatus::Playing),
+            30 => Ok(ClientStatus::Goal),
+            _ => Err(anyhow::anyhow!("Invalid ClientStatus value: {}", value))
+        }
+    }
+}
+
+impl From<ClientStatus> for i64 {
+    fn from(value: ClientStatus) -> Self {
+        match value {
+            ClientStatus::Unknown => {0}
+            ClientStatus::Connected => {5}
+            ClientStatus::Ready => {10}
+            ClientStatus::Playing => {20}
+            ClientStatus::Goal => {30}
+        }
+    }
+}

@@ -1,4 +1,4 @@
-use crate::ap_network::{BouncePacket, NetworkVersion};
+use crate::ap_network::{BouncePacket, ClientStatus, HintStatus, NetworkVersion};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -8,13 +8,17 @@ pub enum ClientServerPacket {
     Connect(ConnectPacket),
     ConnectUpdate(ConnectUpdatePacket),
     Sync,
-    Get(GetPacket),
-    SetNotify(SetNotifyPacket),
-    GetDataPackage(GetDataPackagePacket),
-    Set(SetPacket),
-    LocationScouts(LocationScoutsPacket),
     LocationChecks(LocationChecksPacket),
-    Bounce(BouncePacket)
+    LocationScouts(LocationScoutsPacket),
+    CreateHints(CreateHintsPacket),
+    UpdateHint(UpdateHintPacket),
+    StatusUpdate(StatusUpdatePacket),
+    Say(SayPacket),
+    GetDataPackage(GetDataPackagePacket),
+    Bounce(BouncePacket),
+    Get(GetPacket),
+    Set(SetPacket),
+    SetNotify(SetNotifyPacket),
 }
 
 #[derive(Debug, Deserialize)]
@@ -103,3 +107,28 @@ pub struct LocationScoutsPacket {
 pub struct LocationChecksPacket {
     pub locations: Vec<i64>
 }
+
+#[derive(Debug, Deserialize)]
+pub struct CreateHintsPacket {
+    pub locations: Vec<i64>,
+    pub player: i64,
+    pub status: HintStatus
+}
+
+#[derive(Debug, Deserialize)]
+pub struct UpdateHintPacket {
+    pub player: i64,
+    pub location: i64,
+    pub status: HintStatus
+}
+
+#[derive(Debug, Deserialize)]
+pub struct StatusUpdatePacket {
+    status: ClientStatus
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SayPacket {
+    pub text: String
+}
+

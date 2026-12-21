@@ -32,7 +32,7 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use tokio::sync::broadcast::Sender;
 use tokio_util::sync::CancellationToken;
-use tracing::{error, info};
+use tracing::{error, info, warn};
 
 #[derive(Clone)]
 pub struct WsRouteState {
@@ -591,6 +591,18 @@ async fn process_packet(
                     bounce_packet,
                 });
             }
+        }
+        ClientServerPacket::CreateHints(create_hints_packet) => {
+            warn!("Received CreateHintsPacket but it is not implemented yet: {:?}", create_hints_packet)
+        }
+        ClientServerPacket::UpdateHint(update_hint_packet) => {
+            warn!("Received UpdateHintPacket but it is not implemented yet: {:?}", update_hint_packet)
+        }
+        ClientServerPacket::StatusUpdate(status_update_packet) => {
+            warn!("Received StatusUpdatePacket but it is not implemented yet: {:?}", status_update_packet)
+        }
+        ClientServerPacket::Say(say_packet) => {
+            warn!("Received SayPacket but it is not implemented yet: {:?}", say_packet)
         }
     }
 
