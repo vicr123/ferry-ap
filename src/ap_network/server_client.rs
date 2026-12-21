@@ -12,7 +12,8 @@ pub enum ServerClientPacket {
     Connected(ConnectedPacket),
     Retrieved(RetrievedPacket),
     DataPackage(DataPackagePacket),
-    SetReply(SetReplyPacket)
+    SetReply(SetReplyPacket),
+    LocationInfo(LocationInfoPacket)
 }
 
 #[derive(Debug, Serialize)]
@@ -76,41 +77,11 @@ pub enum ConnectionRefusalReason {
 }
 
 #[derive(Debug, Serialize, Clone)]
-#[serde(into = "NetworkPlayerProxy")]
-pub struct NetworkPlayer {
-    pub team: i64,
-    pub slot: i64,
-    pub alias: String,
-    pub name: String,
-}
-
-#[derive(Debug, Serialize, Clone)]
 #[serde(into = "NetworkSlotProxy")]
 pub struct NetworkSlot {
     pub name: String,
     pub game: String,
     pub r#type: SlotType,
-}
-
-#[derive(Serialize)]
-struct NetworkPlayerProxy {
-    pub team: i64,
-    pub slot: i64,
-    pub alias: String,
-    pub name: String,
-    pub class: String,
-}
-
-impl From<NetworkPlayer> for NetworkPlayerProxy {
-    fn from(value: NetworkPlayer) -> Self {
-        Self {
-            team: value.team,
-            slot: value.slot,
-            alias: value.alias,
-            name: value.name,
-            class: "NetworkPlayer".into(),
-        }
-    }
 }
 
 #[derive(Serialize)]
@@ -137,6 +108,66 @@ impl From<NetworkSlot> for NetworkSlotProxy {
                 _ => vec![],
             },
             class: "NetworkSlot".into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(into = "NetworkPlayerProxy")]
+pub struct NetworkPlayer {
+    pub team: i64,
+    pub slot: i64,
+    pub alias: String,
+    pub name: String,
+}
+
+#[derive(Serialize)]
+struct NetworkPlayerProxy {
+    pub team: i64,
+    pub slot: i64,
+    pub alias: String,
+    pub name: String,
+    pub class: String,
+}
+
+impl From<NetworkPlayer> for NetworkPlayerProxy {
+    fn from(value: NetworkPlayer) -> Self {
+        Self {
+            team: value.team,
+            slot: value.slot,
+            alias: value.alias,
+            name: value.name,
+            class: "NetworkPlayer".into(),
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(into = "NetworkItemProxy")]
+pub struct NetworkItem {
+    pub item: i64,
+    pub location: i64,
+    pub player: i64,
+    pub flags: i64
+}
+
+#[derive(Serialize)]
+pub struct NetworkItemProxy {
+    item: i64,
+    location: i64,
+    player: i64,
+    flags: i64,
+    class: String
+}
+
+impl From<NetworkItem> for NetworkItemProxy {
+    fn from(value: NetworkItem) -> Self {
+        Self {
+            item: value.item,
+            location: value.location,
+            player: value.player,
+            flags: value.flags,
+            class: "NetworkItem".into(),
         }
     }
 }
@@ -177,7 +208,7 @@ pub struct SetReplyPacket {
     pub value: Value,
     pub original_value: Value,
     pub slot: i64,
-    
+
     #[serde(flatten)]
     pub extra: Value,
 }
@@ -185,5 +216,16 @@ pub struct SetReplyPacket {
 impl From<SetReplyPacket> for ServerClientPacket {
     fn from(value: SetReplyPacket) -> Self {
         ServerClientPacket::SetReply(value)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct LocationInfoPacket {
+    pub locations: Vec<NetworkItem>
+}
+
+impl From<LocationInfoPacket> for ServerClientPacket {
+    fn from(value: LocationInfoPacket) -> Self {
+        ServerClientPacket::LocationInfo(value)
     }
 }

@@ -11,11 +11,7 @@ use bigdecimal::{BigDecimal, RoundingMode, ToPrimitive};
 use ferry_ap::ap_network::client_server::{
     ClientServerPacket, DataStorageOperation, DataStorageOperationOpcode,
 };
-use ferry_ap::ap_network::server_client::{
-    ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket,
-    DataPackagePacketData, NetworkPlayer, NetworkSlot, RetrievedPacket, RoomInfoPacket,
-    ServerClientPacket, SetReplyPacket,
-};
+use ferry_ap::ap_network::server_client::{ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket, DataPackagePacketData, LocationInfoPacket, NetworkItem, NetworkPlayer, NetworkSlot, RetrievedPacket, RoomInfoPacket, ServerClientPacket, SetReplyPacket};
 use ferry_ap::ap_network::{NetworkVersion, Permissions};
 use ferry_ap::db;
 use ferry_ap::multiworld_parsing::SlotType;
@@ -448,6 +444,20 @@ async fn process_packet(
                     old_value,
                     slot: *slot_number,
                 });
+            }
+        }
+        ClientServerPacket::LocationScouts(location_scouts_packet) => {
+            if let WsState::Authenticated { slot_number, .. } = state {
+                let scouts = db::room_location_scouts(db.clone(), room_id, *slot_number, location_scouts_packet.locations).await?;
+
+                tx.send(LocationInfoPacket {
+                    locations: scouts.iter().map(|scout| NetworkItem {
+                        player: scout.receiver,
+                        item: scout.receiver_item,
+                        flags: scout.item_flags,
+                        location: scout.location
+                    }).collect()
+                }).await;
             }
         }
     }

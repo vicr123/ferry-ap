@@ -400,3 +400,36 @@ pub async fn room_write_datastorage(
 
     Ok(())
 }
+
+pub struct LocationScouts {
+    pub location: i64,
+    pub receiver: i64,
+    pub receiver_item: i64,
+    pub item_flags: i64,
+}
+
+pub async fn room_location_scouts(
+    db: Pool<Postgres>,
+    room: &[u8],
+    slot: i64,
+    locations: Vec<i64>,
+) -> anyhow::Result<Vec<LocationScouts>> {
+    let scout = sqlx::query("SELECT sender_location, receiver_number, receiver_item, item_flags FROM rooms.rooms JOIN seeds.player_location_checks ON rooms.seed = player_location_checks.seed WHERE rooms.id = $1 AND player_location_checks.sender_number = $2 AND player_location_checks.sender_location = ANY($3)")
+        .bind(room)
+        .bind(slot)
+        .bind(locations)
+        .fetch_all(&db)
+        .await?;
+
+    scout
+        .iter()
+        .map(|row| {
+            Ok(LocationScouts {
+                location: row.try_get("sender_location")?,
+                receiver: row.try_get("receiver_number")?,
+                receiver_item: row.try_get("receiver_item")?,
+                item_flags: row.try_get("item_flags")?,
+            })
+        })
+        .collect()
+}
