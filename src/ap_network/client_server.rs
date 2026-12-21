@@ -6,7 +6,8 @@ use serde_json::Value;
 #[serde(tag = "cmd", rename_all = "PascalCase")]
 pub enum ClientServerPacket {
     Connect(ConnectPacket),
-    ConnectUpdate,
+    ConnectUpdate(ConnectUpdatePacket),
+    Sync,
     Get(GetPacket),
     SetNotify(SetNotifyPacket),
     GetDataPackage(GetDataPackagePacket),
@@ -25,6 +26,12 @@ pub struct ConnectPacket {
     pub uuid: String,
     pub tags: Vec<String>,
     pub version: NetworkVersion,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ConnectUpdatePacket {
+    pub items_handling: u8,
+    pub tags: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]

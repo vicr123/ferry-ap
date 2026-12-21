@@ -400,7 +400,22 @@ async fn process_packet(
                 sync_all_items(db.clone(), &room_id, player.number, tx.clone()).await?;
             }
         }
-        ClientServerPacket::ConnectUpdate => {}
+        ClientServerPacket::ConnectUpdate(connect_update_packet) => {
+            if let WsState::Authenticated {
+                tags,
+                items_handling,
+                ..
+            } = &mut *state
+            {
+                *tags = connect_update_packet.tags.clone();
+                *items_handling = connect_update_packet.items_handling;
+            }
+        }
+        ClientServerPacket::Sync => {
+            if let WsState::Authenticated { slot_number, .. } = *state {
+                sync_all_items(db.clone(), &room_id, slot_number, tx.clone()).await?;
+            }
+        }
         ClientServerPacket::Get(get_packet) => {
             let mut map = HashMap::new();
 
