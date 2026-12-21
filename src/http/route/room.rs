@@ -11,7 +11,11 @@ use bigdecimal::{BigDecimal, RoundingMode, ToPrimitive};
 use ferry_ap::ap_network::client_server::{
     ClientServerPacket, DataStorageOperation, DataStorageOperationOpcode,
 };
-use ferry_ap::ap_network::server_client::{ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket, DataPackagePacketData, LocationInfoPacket, NetworkItem, NetworkPlayer, NetworkSlot, RetrievedPacket, RoomInfoPacket, ServerClientPacket, SetReplyPacket};
+use ferry_ap::ap_network::server_client::{
+    ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket,
+    DataPackagePacketData, LocationInfoPacket, NetworkItem, NetworkPlayer, NetworkSlot,
+    RetrievedPacket, RoomInfoPacket, ServerClientPacket, SetReplyPacket,
+};
 use ferry_ap::ap_network::{NetworkVersion, Permissions};
 use ferry_ap::db;
 use ferry_ap::multiworld_parsing::SlotType;
@@ -124,7 +128,7 @@ enum WsState {
         slot_number: i64,
         items_handling: u8,
         tags: Vec<String>,
-        subscribed_datapackage_keys: HashSet<String>,
+        subscribed_datastorage_keys: HashSet<String>,
     },
 }
 
@@ -277,7 +281,7 @@ async fn process_packet(
                     slot_number: player.number,
                     items_handling: connect_packet.items_handling,
                     tags: connect_packet.tags.clone(),
-                    subscribed_datapackage_keys: HashSet::new(),
+                    subscribed_datastorage_keys: HashSet::new(),
                 };
 
                 tx.send(ConnectedPacket {
@@ -323,39 +327,7 @@ async fn process_packet(
 
             for key in &get_packet.keys {
                 info!("Get key: {key}");
-                let value;
-                if key.starts_with("_read_") {
-                    let inner_key = &key[6..];
-                    let parts = inner_key.split("_").collect::<Vec<_>>();
-                    if inner_key.starts_with("hints_") {
-                        value = serde_json::to_value(&Vec::<()>::new()).unwrap();
-                    } else if inner_key.starts_with("slot_data_") {
-                        value = if let Ok(slot) = parts[2].parse::<i64>() {
-                            let room_players = db::room_players(db.clone(), &room_id).await?;
-                            if let Some(player) = room_players.into_iter().find(|player| player.number == slot) {
-                                player.slot_data
-                            } else {
-                                serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
-                            }
-                        } else {
-                            serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
-                        }
-                    } else if inner_key.starts_with("item_name_groups_") {
-                        value = serde_json::to_value(&HashMap::<String, ()>::new()).unwrap();
-                    } else if inner_key.starts_with("location_name_groups_") {
-                        value = serde_json::to_value(&HashMap::<String, ()>::new()).unwrap();
-                    } else if inner_key.starts_with("client_status_") {
-                        value = serde_json::to_value(&0).unwrap();
-                    } else if inner_key.starts_with("race_mode_") {
-                        value = serde_json::to_value(&0).unwrap();
-                    } else {
-                        value = serde_json::to_value(&None::<()>).unwrap();
-                    }
-                } else {
-                    let datastorage_contents =
-                        db::room_read_datastorage(db.clone(), room_id, &key).await?;
-                    value = datastorage_contents.value;
-                }
+                let (value, _) = get_datastorage_value(db.clone(), &room_id, key).await?;
                 map.insert(key.clone(), value);
             }
 
@@ -367,20 +339,19 @@ async fn process_packet(
         }
         ClientServerPacket::SetNotify(set_notify_packet) => {
             if let WsState::Authenticated {
-                subscribed_datapackage_keys,
+                subscribed_datastorage_keys,
                 ..
             } = state
             {
-                subscribed_datapackage_keys.extend(set_notify_packet.keys.iter().cloned());
+                subscribed_datastorage_keys.extend(set_notify_packet.keys.iter().cloned());
 
                 for key in set_notify_packet.keys {
-                    let datastorage_contents =
-                        db::room_read_datastorage(db.clone(), room_id, &key).await?;
+                    let (value, slot) = get_datastorage_value(db.clone(), &room_id, &key).await?;
                     tx.send(SetReplyPacket {
                         key,
-                        slot: datastorage_contents.last_editor,
-                        value: datastorage_contents.value.clone(),
-                        original_value: datastorage_contents.value,
+                        slot,
+                        value: value.clone(),
+                        original_value: value,
                         extra: Value::Null,
                     })
                     .await;
@@ -448,21 +419,113 @@ async fn process_packet(
         }
         ClientServerPacket::LocationScouts(location_scouts_packet) => {
             if let WsState::Authenticated { slot_number, .. } = state {
-                let scouts = db::room_location_scouts(db.clone(), room_id, *slot_number, location_scouts_packet.locations).await?;
+                let scouts = db::room_location_scouts(
+                    db.clone(),
+                    room_id,
+                    *slot_number,
+                    location_scouts_packet.locations,
+                )
+                .await?;
 
                 tx.send(LocationInfoPacket {
-                    locations: scouts.iter().map(|scout| NetworkItem {
-                        player: scout.receiver,
-                        item: scout.receiver_item,
-                        flags: scout.item_flags,
-                        location: scout.location
-                    }).collect()
-                }).await;
+                    locations: scouts
+                        .iter()
+                        .map(|scout| NetworkItem {
+                            player: scout.receiver,
+                            item: scout.receiver_item,
+                            flags: scout.item_flags,
+                            location: scout.location,
+                        })
+                        .collect(),
+                })
+                .await;
             }
         }
+        ClientServerPacket::LocationChecks(location_checks_packet) => {}
     }
 
     Ok(())
+}
+
+async fn get_datastorage_value(db: Pool<Postgres>, room_id: &[u8], key: &str) -> anyhow::Result<(Value, i64)> {
+    let value;
+    if key.starts_with("_read_") {
+        let inner_key = &key[6..];
+        let parts = inner_key.split("_").collect::<Vec<_>>();
+        if inner_key.starts_with("hints_") {
+            return Ok((Value::Array(Vec::new()), 0));
+        } else if inner_key.starts_with("slot_data_") {
+            value = if let Ok(slot) = parts[2].parse::<i64>() {
+                let room_players = db::room_players(db.clone(), &room_id).await?;
+                if let Some(player) = room_players
+                    .into_iter()
+                    .find(|player| player.number == slot)
+                {
+                    player.slot_data
+                } else {
+                    serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
+                }
+            } else {
+                serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
+            }
+        } else if inner_key.starts_with("item_name_groups_") {
+            value = if let Some(game) = parts.get(3..) {
+                let game = game.join("_");
+                let datapackages = db::room_datapackage(db.clone(), room_id).await?;
+                if let Some(datapackage) = datapackages.get(&game) {
+                    if let Some(datapackage) = datapackage.as_object() {
+                        if let Some(item_name_groups) =
+                            datapackage.get("item_name_groups")
+                        {
+                            item_name_groups.clone()
+                        } else {
+                            serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
+                        }
+                    } else {
+                        serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
+                    }
+                } else {
+                    serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
+                }
+            } else {
+                serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
+            }
+        } else if inner_key.starts_with("location_name_groups_") {
+            value = if let Some(game) = parts.get(3..) {
+                let game = game.join("_");
+                let datapackages = db::room_datapackage(db.clone(), room_id).await?;
+                if let Some(datapackage) = datapackages.get(&game) {
+                    if let Some(datapackage) = datapackage.as_object() {
+                        if let Some(item_name_groups) =
+                            datapackage.get("location_name_groups")
+                        {
+                            item_name_groups.clone()
+                        } else {
+                            serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
+                        }
+                    } else {
+                        serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
+                    }
+                } else {
+                    serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
+                }
+            } else {
+                serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
+            }
+        } else if inner_key.starts_with("client_status_") {
+            value = serde_json::to_value(&0).unwrap();
+        } else if inner_key.starts_with("race_mode_") {
+            value = serde_json::to_value(&0).unwrap();
+        } else {
+            value = serde_json::to_value(&None::<()>).unwrap();
+        }
+
+        Ok((value, 0))
+    } else {
+        let datastorage_contents =
+            db::room_read_datastorage(db.clone(), room_id, &key).await?;
+        Ok((datastorage_contents.value, datastorage_contents.last_editor))
+    }
 }
 
 fn mutate_datastorage_value(

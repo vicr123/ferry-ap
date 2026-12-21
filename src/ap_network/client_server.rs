@@ -11,7 +11,8 @@ pub enum ClientServerPacket {
     SetNotify(SetNotifyPacket),
     GetDataPackage(GetDataPackagePacket),
     Set(SetPacket),
-    LocationScouts(LocationScoutsPacket)
+    LocationScouts(LocationScoutsPacket),
+    LocationChecks(LocationChecksPacket),
 }
 
 #[derive(Debug, Deserialize)]
@@ -88,4 +89,9 @@ pub enum DataStorageOperationOpcode {
 pub struct LocationScoutsPacket {
     pub locations: Vec<i64>,
     pub create_as_hint: u8
+}
+
+#[derive(Debug, Deserialize)]
+pub struct LocationChecksPacket {
+    locations: Vec<i64>
 }
