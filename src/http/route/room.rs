@@ -5,8 +5,8 @@ use axum::extract::{State, WebSocketUpgrade};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
 use axum::routing::get;
-use ferry_ap::ap_network::client_server::ClientServerPacket;
-use ferry_ap::ap_network::server_client::{ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket, DataPackagePacketData, NetworkPlayer, NetworkSlot, RetrievedPacket, RoomInfoPacket, ServerClientPacket};
+use ferry_ap::ap_network::client_server::{ClientServerPacket, DataStorageOperation, DataStorageOperationOpcode};
+use ferry_ap::ap_network::server_client::{ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket, DataPackagePacketData, NetworkPlayer, NetworkSlot, RetrievedPacket, RoomInfoPacket, ServerClientPacket, SetReplyPacket};
 use ferry_ap::ap_network::{NetworkVersion, Permissions};
 use ferry_ap::db;
 use ferry_ap::multiworld_parsing::SlotType;
@@ -16,9 +16,17 @@ use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use itertools::Itertools;
 use sqlx::{Pool, Postgres};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::ops::{BitAnd, BitOr, BitXor, Rem, Shl, Shr};
+use std::str::FromStr;
+use std::sync::Arc;
+use bigdecimal::{BigDecimal, RoundingMode, ToPrimitive};
+use bigdecimal::num_traits::real::Real;
+use serde_json::{Number, Value};
+use tokio::sync::broadcast::Sender;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
+use crate::room_broker::{BrokerMessage, RoomBroker};
 
 #[derive(Clone)]
 pub struct WsRouteState {
@@ -111,8 +119,10 @@ impl ArchipelagoOutgoingWs {
 enum WsState {
     Connected,
     Authenticated {
+        slot_number: i64,
         items_handling: u8,
         tags: Vec<String>,
+        subscribed_datapackage_keys: HashSet<String>
     },
 }
 
@@ -140,7 +150,7 @@ pub async fn ws_handler(
 
     let cancellation_token = CancellationToken::new();
 
-    let (tx, rx) = state.router.room_broker.tx_rx_room(&room_id).await;
+    let (tx, mut rx) = state.router.room_broker.tx_rx_room(&room_id).await;
     Ok(ws.on_upgrade(async move |socket| {
         let (ws_tx, ws_rx) = socket.split();
         let ws_tx = ArchipelagoOutgoingWs::new(ws_tx);
@@ -178,6 +188,12 @@ pub async fn ws_handler(
             return;
         }
 
+        tokio::spawn(async move {
+            while let Ok(message) = rx.recv().await {
+
+            }
+        });
+
         tokio::spawn({
             let cancellation_token = cancellation_token.clone();
             let db = state.router.db.clone();
@@ -191,7 +207,7 @@ pub async fn ws_handler(
                     }
 
                     if let Err(e) =
-                        process_packet(message, &room_id, db.clone(), &mut state, ws_tx.clone())
+                        process_packet(message, &room_id, db.clone(), tx.clone(), &mut state, ws_tx.clone())
                             .await
                     {
                         error!("Error processing packet from ws handler: {e}");
@@ -209,10 +225,11 @@ async fn process_packet(
     packet: ClientServerPacket,
     room_id: &[u8],
     db: Pool<Postgres>,
+    tx_room: Sender<BrokerMessage>,
     state: &mut WsState,
     tx: ArchipelagoOutgoingWs,
 ) -> anyhow::Result<()> {
-    match &packet {
+    match packet {
         ClientServerPacket::Connect(connect_packet) => {
             if let WsState::Connected = state {
                 let room = db::get_room(db.clone(), &room_id).await?;
@@ -253,8 +270,10 @@ async fn process_packet(
                 }
 
                 *state = WsState::Authenticated {
+                    slot_number: player.number,
                     items_handling: connect_packet.items_handling,
                     tags: connect_packet.tags.clone(),
+                    subscribed_datapackage_keys: HashSet::new()
                 };
 
                 tx.send(ConnectedPacket {
@@ -316,14 +335,30 @@ async fn process_packet(
                         value = serde_json::to_value(&None::<()>).unwrap();
                     }
                 } else {
-                    value = serde_json::to_value(&None::<()>).unwrap();
+                    let datastorage_contents = db::room_read_datastorage(db.clone(), room_id, &key).await?;
+                    value = datastorage_contents.value;
                 }
                 map.insert(key.clone(), value);
             }
 
-            tx.send(RetrievedPacket { keys: map }).await;
+            tx.send(RetrievedPacket { keys: map, extra: get_packet.extra }).await;
         }
-        ClientServerPacket::SetNotify(set_notify_packet) => {}
+        ClientServerPacket::SetNotify(set_notify_packet) => {
+            if let WsState::Authenticated { subscribed_datapackage_keys, ..} = state {
+                subscribed_datapackage_keys.extend(set_notify_packet.keys.iter().cloned());
+
+                for key in set_notify_packet.keys {
+                    let datastorage_contents = db::room_read_datastorage(db.clone(), room_id, &key).await?;
+                    tx.send(SetReplyPacket {
+                        key,
+                        slot: datastorage_contents.last_editor,
+                        value: datastorage_contents.value.clone(),
+                        original_value: datastorage_contents.value,
+                        extra: Value::Null
+                    }).await;
+                }
+            }
+        }
         ClientServerPacket::GetDataPackage(get_data_package_packet) => {
             if get_data_package_packet.games.is_empty() {
                 return Ok(());
@@ -338,7 +373,200 @@ async fn process_packet(
             }).await;
             return Ok(())
         }
+        ClientServerPacket::Set(set_packet) => {
+            if let WsState::Authenticated { slot_number, ..} = state {
+                let mut old_value = Value::Null;
+                let mut new_value = Value::Null;
+                db::room_write_datastorage(db, room_id, &set_packet.key, set_packet.default.clone(), |mut value| {
+                    old_value = value.clone();
+                    for operation in set_packet.operations {
+                        value = mutate_datastorage_value(value, operation, set_packet.default.clone())?;
+                    }
+                    new_value = value.clone();
+                    Ok(value)
+                }, *slot_number).await?;
+
+                if set_packet.want_reply {
+                    tx.send(SetReplyPacket {
+                        key: set_packet.key.clone(),
+                        slot: *slot_number,
+                        value: new_value.clone(),
+                        original_value: old_value.clone(),
+                        extra: set_packet.extra
+                    }).await;
+                }
+
+                let _ = tx_room.send(BrokerMessage::DataStorageChanged {
+                    key: set_packet.key,
+                    value: new_value,
+                    old_value,
+                    slot: *slot_number
+                });
+            }
+        }
     }
 
     Ok(())
+}
+
+fn mutate_datastorage_value(mut old_value: Value, operation: DataStorageOperation, default: Value) -> anyhow::Result<Value> {
+    Ok(match operation.operation {
+        DataStorageOperationOpcode::Replace => { operation.value }
+        DataStorageOperationOpcode::Default => { default }
+        DataStorageOperationOpcode::Add => {
+            if let Some(old_value_vec) = old_value.as_array_mut() && let Some(new_value) = operation.value.as_array() {
+                old_value_vec.extend(new_value.iter().cloned());
+                old_value
+            } else if let Some(old_value) = old_value.as_number() && let Some(new_value) = operation.value.as_number() {
+                let old_dec = BigDecimal::from_str(old_value.as_str())?;
+                let new_dec = BigDecimal::from_str(new_value.as_str())?;
+                let new_value = old_dec + new_dec;
+                Value::Number(Number::from_str(new_value.to_plain_string().as_str())?)
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Mul => {
+            if let Some(old_value) = old_value.as_number() && let Some(new_value) = operation.value.as_number() {
+                let old_dec = BigDecimal::from_str(old_value.as_str())?;
+                let new_dec = BigDecimal::from_str(new_value.as_str())?;
+                let new_value = old_dec * new_dec;
+                Value::Number(Number::from_str(new_value.to_plain_string().as_str())?)
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Pow => {
+            if let Some(old_value) = old_value.as_number() && let Some(new_value) = operation.value.as_i64() {
+                let old_dec = BigDecimal::from_str(old_value.as_str())?;
+                let new_value = old_dec.powi(new_value);
+                Value::Number(Number::from_str(new_value.to_plain_string().as_str())?)
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Mod => {
+            if let Some(old_value) = old_value.as_number() && let Some(new_value) = operation.value.as_number() {
+                let old_dec = BigDecimal::from_str(old_value.as_str())?;
+                let new_dec = BigDecimal::from_str(new_value.as_str())?;
+                let new_value = old_dec.rem(new_dec);
+                Value::Number(Number::from_str(new_value.to_plain_string().as_str())?)
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Floor => {
+            if let Some(old_value) = old_value.as_number() {
+                let old_dec = BigDecimal::from_str(old_value.as_str())?;
+                let new_value = old_dec.with_scale_round(0, RoundingMode::Floor);
+                Value::Number(Number::from_str(new_value.to_plain_string().as_str())?)
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Ceil => {
+            if let Some(old_value) = old_value.as_number() {
+                let old_dec = BigDecimal::from_str(old_value.as_str())?;
+                let new_value = old_dec.with_scale_round(0, RoundingMode::Ceiling);
+                Value::Number(Number::from_str(new_value.to_plain_string().as_str())?)
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Max => {
+            if let Some(old_value) = old_value.as_number() && let Some(new_value) = operation.value.as_number() {
+                let old_dec = BigDecimal::from_str(old_value.as_str())?;
+                let new_dec = BigDecimal::from_str(new_value.as_str())?;
+                let new_value = old_dec.max(new_dec);
+                Value::Number(Number::from_str(new_value.to_plain_string().as_str())?)
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Min => {
+            if let Some(old_value) = old_value.as_number() && let Some(new_value) = operation.value.as_number() {
+                let old_dec = BigDecimal::from_str(old_value.as_str())?;
+                let new_dec = BigDecimal::from_str(new_value.as_str())?;
+                let new_value = old_dec.min(new_dec);
+                Value::Number(Number::from_str(new_value.to_plain_string().as_str())?)
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::And => {
+            if let Some(old_value) = old_value.as_u64() && let Some(new_value) = operation.value.as_u64() {
+                let new_value = old_value.bitand(new_value);
+                Value::Number(new_value.into())
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Or => {
+            if let Some(old_value) = old_value.as_u64() && let Some(new_value) = operation.value.as_u64() {
+                let new_value = old_value.bitor(new_value);
+                Value::Number(new_value.into())
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Xor => {
+            if let Some(old_value) = old_value.as_u64() && let Some(new_value) = operation.value.as_u64() {
+                let new_value = old_value.bitxor(new_value);
+                Value::Number(new_value.into())
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::LeftShift => {
+            if let Some(old_value) = old_value.as_u64() && let Some(new_value) = operation.value.as_u64() {
+                let new_value = old_value.shl(new_value);
+                Value::Number(new_value.into())
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::RightShift => {
+            if let Some(old_value) = old_value.as_u64() && let Some(new_value) = operation.value.as_u64() {
+                let new_value = old_value.shr(new_value);
+                Value::Number(new_value.into())
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Remove => {
+            if let Some(old_value_vec) = old_value.as_array_mut() {
+                if let Some((index_to_remove, _)) = old_value_vec.iter().find_position(|x| x == &&operation.value) {
+                    old_value_vec.remove(index_to_remove);
+                }
+                old_value
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Pop => {
+            if let Some(old_value_vec) = old_value.as_array_mut() && let Some(idx) = operation.value.as_u64() {
+                if old_value_vec.len() > idx as usize {
+                    old_value_vec.remove(idx as usize);
+                }
+                old_value
+            } else if let Some(old_value_map) = old_value.as_object_mut() && let Some(map_key) = operation.value.as_str() {
+                old_value_map.retain(|k, _| k != map_key);
+                old_value
+            } else {
+                old_value
+            }
+        }
+        DataStorageOperationOpcode::Update => {
+            if let Some(old_value_vec) = old_value.as_array_mut() && let Some(new_value) = operation.value.as_array() {
+                let extend = new_value.iter().filter(|v| !old_value_vec.contains(v)).cloned().collect::<Vec<_>>();
+                old_value_vec.extend(extend);
+                old_value
+            } else if let Some(old_value_map) = old_value.as_object_mut() && let Some(new_value) = operation.value.as_object() {
+                old_value_map.extend(new_value.clone());
+                old_value
+            } else {
+                old_value
+            }
+        }
+    })
 }

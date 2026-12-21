@@ -11,7 +11,8 @@ pub enum ServerClientPacket {
     ConnectionRefused(ConnectionRefusedPacket),
     Connected(ConnectedPacket),
     Retrieved(RetrievedPacket),
-    DataPackage(DataPackagePacket)
+    DataPackage(DataPackagePacket),
+    SetReply(SetReplyPacket)
 }
 
 #[derive(Debug, Serialize)]
@@ -142,7 +143,10 @@ impl From<NetworkSlot> for NetworkSlotProxy {
 
 #[derive(Debug, Serialize)]
 pub struct RetrievedPacket {
-    pub keys: HashMap<String, Value>
+    pub keys: HashMap<String, Value>,
+
+    #[serde(flatten)]
+    pub extra: Value,
 }
 
 impl From<RetrievedPacket> for ServerClientPacket {
@@ -164,5 +168,22 @@ pub struct DataPackagePacketData {
 impl From<DataPackagePacket> for ServerClientPacket {
     fn from(value: DataPackagePacket) -> Self {
         ServerClientPacket::DataPackage(value)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct SetReplyPacket {
+    pub key: String,
+    pub value: Value,
+    pub original_value: Value,
+    pub slot: i64,
+    
+    #[serde(flatten)]
+    pub extra: Value,
+}
+
+impl From<SetReplyPacket> for ServerClientPacket {
+    fn from(value: SetReplyPacket) -> Self {
+        ServerClientPacket::SetReply(value)
     }
 }

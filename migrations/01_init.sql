@@ -153,6 +153,14 @@ CREATE TABLE rooms.location_checks(
         ON DELETE CASCADE
 );
 
+CREATE TABLE rooms.datastorage(
+    room BYTEA REFERENCES rooms.rooms(id),
+    key TEXT,
+    value BYTEA,
+    last_editor BIGINT NOT NULL,
+    PRIMARY KEY (room, key)
+);
+
 CREATE VIEW rooms.datapackages AS
     SELECT rooms.rooms.id AS room_id, games.game, datapackage_checksum, opaque_data AS datapackage_data
     FROM rooms.rooms

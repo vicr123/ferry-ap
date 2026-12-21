@@ -1,5 +1,3 @@
-use std::arch::x86_64::__m128;
-use std::collections::HashMap;
 use crate::multiworld_parsing::{Multiworld, ReleaseCollectMode, RemainingMode};
 use crate::util::hash_password;
 use async_trait::async_trait;
@@ -7,8 +5,10 @@ use axum::body::Bytes;
 use chrono::Local;
 use runzip::{ReadAt, ZipExtractor};
 use serde::Serialize;
-use serde_json::{from_value, Value};
+use serde_json::{Value, from_value};
 use sqlx::{Executor, Pool, Postgres, QueryBuilder, Row, Statement};
+use std::arch::x86_64::__m128;
+use std::collections::HashMap;
 use tracing::info;
 use uuid::Uuid;
 
@@ -195,7 +195,9 @@ pub async fn get_seed(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<GetSeed
         creation_time: row.try_get("creation")?,
         seed_name: row.try_get("seed_name")?,
         password: row.try_get::<Option<String>, _>("password")?.is_some(),
-        server_password: row.try_get::<Option<String>, _>("server_password")?.is_some(),
+        server_password: row
+            .try_get::<Option<String>, _>("server_password")?
+            .is_some(),
         release_mode: row.try_get("release_mode")?,
         collect_mode: row.try_get("collect_mode")?,
         remaining_mode: row.try_get("remaining_mode")?,
@@ -211,13 +213,18 @@ pub async fn get_seed(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<GetSeed
     })
 }
 
-pub async fn get_seed_games(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<HashMap<String, String>> {
+pub async fn get_seed_games(
+    db: Pool<Postgres>,
+    seed: &Uuid,
+) -> anyhow::Result<HashMap<String, String>> {
     let rows = sqlx::query("SELECT game, datapackage_checksum FROM seeds.games WHERE seed = $1")
-        .bind(&seed).fetch_all(&db).await?;
+        .bind(&seed)
+        .fetch_all(&db)
+        .await?;
 
-    rows.iter().map(|row| {
-        Ok((row.try_get("game")?, row.try_get("datapackage_checksum")?))
-    }).collect()
+    rows.iter()
+        .map(|row| Ok((row.try_get("game")?, row.try_get("datapackage_checksum")?)))
+        .collect()
 }
 
 pub async fn create_room(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<Vec<u8>> {
@@ -226,7 +233,6 @@ pub async fn create_room(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<Vec<
 
     Ok(row.try_get("id")?)
 }
-
 
 pub struct GetRoomResponse {
     pub seed: Uuid,
@@ -286,21 +292,109 @@ pub async fn room_players(db: Pool<Postgres>, room: &[u8]) -> anyhow::Result<Vec
         .fetch_all(&db)
         .await?;
 
-    players.into_iter().map(|row| Ok(RoomPlayers {
-        number: row.try_get("number")?,
-        name: row.try_get("name")?,
-        game: row.try_get("game")?,
-    })).collect()
+    players
+        .into_iter()
+        .map(|row| {
+            Ok(RoomPlayers {
+                number: row.try_get("number")?,
+                name: row.try_get("name")?,
+                game: row.try_get("game")?,
+            })
+        })
+        .collect()
 }
 
-pub async fn room_datapackage(db: Pool<Postgres>, room: &[u8]) -> anyhow::Result<HashMap<String, Value>> {
+pub async fn room_datapackage(
+    db: Pool<Postgres>,
+    room: &[u8],
+) -> anyhow::Result<HashMap<String, Value>> {
     let datapackages = sqlx::query("SELECT room_id, game, datapackage_checksum, datapackage_data FROM rooms.datapackages WHERE datapackages.room_id = $1")
         .bind(room)
         .fetch_all(&db)
         .await?;
 
-    datapackages.into_iter().map(|row| Ok((
-        row.try_get("game")?,
-        serde_json::from_slice(row.try_get("datapackage_data")?)?,
-    ))).collect()
+    datapackages
+        .into_iter()
+        .map(|row| {
+            Ok((
+                row.try_get("game")?,
+                serde_json::from_slice(row.try_get("datapackage_data")?)?,
+            ))
+        })
+        .collect()
+}
+
+pub struct ReadDatastorage {
+    pub value: Value,
+    pub last_editor: i64,
+}
+
+pub async fn room_read_datastorage(
+    db: Pool<Postgres>,
+    room: &[u8],
+    key: &str,
+) -> anyhow::Result<ReadDatastorage> {
+    match sqlx::query(
+        "SELECT value, last_editor FROM rooms.datastorage WHERE room = $1 AND key = $2",
+    )
+    .bind(room)
+    .bind(key)
+    .fetch_one(&db)
+    .await
+    {
+        Ok(result) => Ok(ReadDatastorage {
+            value: serde_json::from_slice(result.try_get("value")?)?,
+            last_editor: result.try_get("last_editor")?,
+        }),
+        Err(sqlx::Error::RowNotFound) => Ok(ReadDatastorage {
+            value: Value::Null,
+            last_editor: 0,
+        }),
+        Err(e) => Err(e.into()),
+    }
+}
+
+pub async fn room_write_datastorage(
+    db: Pool<Postgres>,
+    room: &[u8],
+    key: &str,
+    default_value: Value,
+    updater: impl FnOnce(Value) -> anyhow::Result<Value>,
+    editor: i64,
+) -> anyhow::Result<()> {
+    sqlx::query("INSERT INTO rooms.datastorage (room, key, value, last_editor) VALUES ($1, $2, $3, 0) ON CONFLICT DO NOTHING")
+        .bind(room)
+        .bind(key)
+        .bind(serde_json::to_vec(&default_value)?)
+        .execute(&db)
+        .await?;
+
+    let mut transaction = db.begin().await?;
+
+    let original_value = match sqlx::query(
+        "SELECT * FROM rooms.datastorage WHERE room = $1 AND key = $2 FOR UPDATE",
+    )
+    .bind(room)
+    .bind(key)
+    .fetch_one(&mut *transaction)
+    .await
+    {
+        Ok(result) => serde_json::from_slice(result.try_get("value")?)?,
+        Err(sqlx::Error::RowNotFound) => Value::Null,
+        Err(e) => return Err(e.into()),
+    };
+
+    let new_value = updater(original_value)?;
+
+    sqlx::query("INSERT INTO rooms.datastorage (room, key, value, last_editor) VALUES ($1, $2, $3, $4) ON CONFLICT (room, key) DO UPDATE SET value = $3, last_editor = $4")
+        .bind(room)
+        .bind(key)
+        .bind(&serde_json::to_vec(&new_value)?)
+        .bind(editor)
+        .execute(&mut *transaction)
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(())
 }

@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 use std::sync::Arc;
+use serde_json::Value;
 use tokio::sync::broadcast::error::SendError;
 use tokio::sync::broadcast::{Receiver, Sender};
 use tokio::sync::{RwLock, broadcast};
@@ -10,7 +11,14 @@ pub struct RoomBroker {
 }
 
 #[derive(Clone)]
-pub enum BrokerMessage {}
+pub enum BrokerMessage {
+    DataStorageChanged {
+        key: String,
+        value: Value,
+        old_value: Value,
+        slot: i64
+    }
+}
 
 impl RoomBroker {
     pub fn new() -> Self {

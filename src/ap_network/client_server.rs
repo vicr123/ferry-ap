@@ -1,5 +1,6 @@
 use crate::ap_network::NetworkVersion;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "PascalCase")]
@@ -8,7 +9,8 @@ pub enum ClientServerPacket {
     ConnectUpdate,
     Get(GetPacket),
     SetNotify(SetNotifyPacket),
-    GetDataPackage(GetDataPackagePacket)
+    GetDataPackage(GetDataPackagePacket),
+    Set(SetPacket)
 }
 
 #[derive(Debug, Deserialize)]
@@ -25,7 +27,10 @@ pub struct ConnectPacket {
 
 #[derive(Debug, Deserialize)]
 pub struct GetPacket {
-    pub keys: Vec<String>
+    pub keys: Vec<String>,
+
+    #[serde(flatten)]
+    pub extra: Value,
 }
 
 #[derive(Debug, Deserialize)]
@@ -36,4 +41,44 @@ pub struct SetNotifyPacket {
 #[derive(Debug, Deserialize)]
 pub struct GetDataPackagePacket {
     pub games: Vec<String>
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SetPacket {
+    pub key: String,
+    pub default: Value,
+    pub want_reply: bool,
+    pub operations: Vec<DataStorageOperation>,
+    
+    #[serde(flatten)]
+    pub extra: Value,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DataStorageOperation {
+    pub operation: DataStorageOperationOpcode,
+    pub value: Value
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DataStorageOperationOpcode {
+    Replace,
+    Default,
+    Add,
+    Mul,
+    Pow,
+    Mod,
+    Floor,
+    Ceil,
+    Max,
+    Min,
+    And,
+    Or,
+    Xor,
+    LeftShift,
+    RightShift,
+    Remove,
+    Pop,
+    Update
 }
