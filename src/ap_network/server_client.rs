@@ -1,4 +1,4 @@
-use crate::ap_network::{NetworkVersion, Permissions};
+use crate::ap_network::{BouncePacket, NetworkVersion, Permissions};
 use crate::multiworld_parsing::SlotType;
 use serde::Serialize;
 use serde_json::Value;
@@ -16,6 +16,7 @@ pub enum ServerClientPacket {
     LocationInfo(LocationInfoPacket),
     ReceivedItems(ReceivedItemsPacket),
     RoomUpdate(RoomUpdatePacket),
+    Bounced(BouncePacket)
 }
 
 #[derive(Debug, Serialize)]
@@ -253,5 +254,11 @@ pub struct RoomUpdatePacket {
 impl From<RoomUpdatePacket> for ServerClientPacket {
     fn from(value: RoomUpdatePacket) -> Self {
         ServerClientPacket::RoomUpdate(value)
+    }
+}
+
+impl From<BouncePacket> for ServerClientPacket {
+    fn from(value: BouncePacket) -> Self {
+        ServerClientPacket::Bounced(value)
     }
 }

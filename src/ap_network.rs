@@ -3,6 +3,7 @@ pub mod server_client;
 
 use crate::multiworld_parsing::{ReleaseCollectMode, RemainingMode};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::fmt::Debug;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -83,3 +84,24 @@ impl From<Permissions> for PermissionsProxy {
     }
 }
 
+#[derive(Debug, Deserialize, Serialize, Clone)]
+pub struct BouncePacket {
+    pub teams: Option<Vec<i64>>,
+    pub games: Option<Vec<String>>,
+    pub slots: Option<Vec<i64>>,
+    pub tags: Option<Vec<String>>,
+
+    #[serde(default)]
+    pub operator: BounceOperator,
+    pub data: Value
+}
+
+#[derive(Debug, Deserialize, Serialize, Default, Clone)]
+#[serde(rename_all = "snake_case")]
+pub enum BounceOperator {
+    Or,
+    And,
+
+    #[default]
+    Legacy
+}

@@ -8,16 +8,14 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use bigdecimal::num_traits::real::Real;
 use bigdecimal::{BigDecimal, RoundingMode, ToPrimitive};
-use ferry_ap::ap_network::client_server::{
-    ClientServerPacket, DataStorageOperation, DataStorageOperationOpcode,
-};
+use ferry_ap::ap_network::client_server::{ClientServerPacket, DataStorageOperation, DataStorageOperationOpcode};
 use ferry_ap::ap_network::server_client::{
     ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket,
     DataPackagePacketData, LocationInfoPacket, NetworkItem, NetworkPlayer, NetworkSlot,
     ReceivedItemsPacket, RetrievedPacket, RoomInfoPacket, RoomUpdatePacket, ServerClientPacket,
     SetReplyPacket,
 };
-use ferry_ap::ap_network::{NetworkVersion, Permissions};
+use ferry_ap::ap_network::{BounceOperator, NetworkVersion, Permissions};
 use ferry_ap::db;
 use ferry_ap::multiworld_parsing::SlotType;
 use ferry_ap::util::check_password;
@@ -71,16 +69,14 @@ impl ArchipelagoIncomingWs {
         let Ok(message) = message else {
             return None;
         };
+        
+        let message = message.into_data();
 
-        let Ok(message) = message.into_text() else {
-            return None;
-        };
-
-        self.pending_messages = match serde_json::from_slice(message.as_bytes()) {
+        self.pending_messages = match serde_json::from_slice(&message) {
             Ok(packet) => packet,
             Err(e) => {
                 error!("Failed to deserialize incoming message: {}", e);
-                error!("Incoming message was: {}", message);
+                error!("Incoming message was: {:?}", message);
                 return None;
             }
         };
@@ -127,7 +123,9 @@ impl ArchipelagoOutgoingWs {
 enum WsState {
     Connected,
     Authenticated {
+        team_number: i64,
         slot_number: i64,
+        game: String,
         items_handling: u8,
         tags: Vec<String>,
         subscribed_datastorage_keys: HashSet<String>,
@@ -248,6 +246,30 @@ pub async fn ws_handler(
                                 }
                             }
                         }
+                        BrokerMessage::Bounce { bounce_packet } => {
+                            if let WsState::Authenticated { team_number, slot_number, game, tags, .. } = &*state {
+                                let team_matching = bounce_packet.teams.as_ref().is_none_or(|teams| teams.contains(&team_number));
+                                let slot_matching = bounce_packet.slots.as_ref().is_none_or(|slots| slots.contains(&slot_number));
+                                let game_matching = bounce_packet.games.as_ref().is_none_or(|games| games.contains(&game));
+                                let tag_matching = bounce_packet.tags.as_ref().is_none_or(|tags| tags.iter().any(|tag| tags.contains(tag)));
+
+                                let bounce = match bounce_packet.operator {
+                                    BounceOperator::Or => {
+                                        team_matching || slot_matching || game_matching || tag_matching
+                                    }
+                                    BounceOperator::And => {
+                                        team_matching && slot_matching && game_matching && tag_matching
+                                    }
+                                    BounceOperator::Legacy => {
+                                        team_matching && (game_matching || slot_matching || tag_matching)
+                                    }
+                                };
+
+                                if bounce {
+                                    ws_tx.send(bounce_packet).await;
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -275,7 +297,7 @@ pub async fn ws_handler(
                     .await
                     {
                         error!("Error processing packet from ws handler: {e}");
-                        break;
+                        continue;
                     }
                 }
 
@@ -337,7 +359,9 @@ async fn process_packet(
                 let locations = db::locations(db.clone(), &room_id, player.number).await?;
 
                 *state = WsState::Authenticated {
+                    team_number: 0,
                     slot_number: player.number,
+                    game: player.game.clone(),
                     items_handling: connect_packet.items_handling,
                     tags: connect_packet.tags.clone(),
                     subscribed_datastorage_keys: HashSet::new(),
@@ -559,6 +583,13 @@ async fn process_packet(
                         sending_location: result.sender_location,
                     });
                 }
+            }
+        }
+        ClientServerPacket::Bounce(bounce_packet) => {
+            if let WsState::Authenticated { .. } = *state {
+                let _ = tx_room.send(BrokerMessage::Bounce {
+                    bounce_packet,
+                });
             }
         }
     }

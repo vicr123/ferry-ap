@@ -1,5 +1,5 @@
-use crate::ap_network::NetworkVersion;
-use serde::{Deserialize, Serialize};
+use crate::ap_network::{BouncePacket, NetworkVersion};
+use serde::Deserialize;
 use serde_json::Value;
 
 #[derive(Debug, Deserialize)]
@@ -14,6 +14,7 @@ pub enum ClientServerPacket {
     Set(SetPacket),
     LocationScouts(LocationScoutsPacket),
     LocationChecks(LocationChecksPacket),
+    Bounce(BouncePacket)
 }
 
 #[derive(Debug, Deserialize)]

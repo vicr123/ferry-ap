@@ -1,6 +1,7 @@
+use ferry_ap::ap_network::BouncePacket;
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
-use serde_json::Value;
 use tokio::sync::broadcast::error::SendError;
 use tokio::sync::broadcast::{Receiver, Sender};
 use tokio::sync::{RwLock, broadcast};
@@ -29,6 +30,9 @@ pub enum BrokerMessage {
         receiving_player: i64,
         receiving_item: i64,
         flags: i64
+    },
+    Bounce {
+        bounce_packet: BouncePacket
     }
 }
 
