@@ -1,8 +1,14 @@
+pub mod gql_query;
+pub mod gql_mutation;
+
+use async_graphql::http::GraphiQLSource;
+use async_graphql::{EmptyMutation, EmptySubscription, Object, Schema};
+use async_graphql_axum::GraphQL;
 use crate::http::route::RouterState;
 use axum::extract::{Multipart, Path, State};
 use axum::http::StatusCode;
-use axum::response::IntoResponse;
-use axum::routing::{get, post};
+use axum::response::{Html, IntoResponse};
+use axum::routing::{get, post, post_service};
 use axum::{Json, Router};
 use axum_openapi3::utoipa::IntoParams;
 use axum_openapi3::utoipa::openapi::{InfoBuilder, OpenApiBuilder};
@@ -15,14 +21,23 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 use ferry_ap::db::seed::GetSeedResponse;
 use ferry_ap::word_list::to_words;
+use crate::http::route::webhost::gql_mutation::WebhostMutation;
+use crate::http::route::webhost::gql_query::WebhostQuery;
 
 pub fn create_webhost_router() -> Router<RouterState> {
+    let gql_schema = Schema::build(WebhostQuery, WebhostMutation, EmptySubscription).finish();
+
     Router::<RouterState>::new()
         .route("/", get(|| async { "ferry" }))
+        .route("/api/graphql", get(graphiql).post_service(GraphQL::new(gql_schema)))
         .add(openapi())
         .add(post_seed())
         .add(get_seed())
         .add(create_room_from_seed())
+}
+
+async fn graphiql() -> impl IntoResponse {
+    Html(GraphiQLSource::build().endpoint("/api/graphql").finish())
 }
 
 #[endpoint(
