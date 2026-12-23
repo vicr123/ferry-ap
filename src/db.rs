@@ -1,6 +1,8 @@
-pub mod seed;
 pub mod room;
+pub mod seed;
 
+use crate::db::room::RoomWrapper;
+use crate::db::seed::SeedWrapper;
 use crate::multiworld_parsing::{Multiworld, ReleaseCollectMode, RemainingMode};
 use crate::util::hash_password;
 use async_trait::async_trait;
@@ -14,8 +16,6 @@ use std::arch::x86_64::__m128;
 use std::collections::HashMap;
 use tracing::info;
 use uuid::Uuid;
-use crate::db::room::RoomWrapper;
-use crate::db::seed::SeedWrapper;
 
 struct SeedFile<'a>(&'a [u8]);
 
@@ -32,7 +32,11 @@ impl ReadAt for SeedFile<'_> {
     }
 }
 
-pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result<Uuid> {
+pub async fn create_seed(
+    db: Pool<Postgres>,
+    seed_file: &[u8],
+    creator: Uuid,
+) -> anyhow::Result<Uuid> {
     let extractor = ZipExtractor::new(SeedFile(seed_file).into());
     let entries = extractor.list_files().await?;
 
@@ -46,8 +50,9 @@ pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result
 
     let uuid = Uuid::new_v4();
     let mut transaction = db.begin().await?;
-    sqlx::query("INSERT INTO seeds.seeds(id, seed_name, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat, generator_version_major, generator_version_minor, generator_version_build) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)")
+    sqlx::query("INSERT INTO seeds.seeds(id, creator, seed_name, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat, generator_version_major, generator_version_minor, generator_version_build) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)")
         .bind(uuid)
+        .bind(creator)
         .bind(multiworld.seed_name)
         .bind(hash_password(multiworld.server_options.password.as_deref())?)
         .bind(hash_password(multiworld.server_options.server_password.as_deref())?)
@@ -172,32 +177,45 @@ pub async fn create_seed(db: Pool<Postgres>, seed_file: &[u8]) -> anyhow::Result
     Ok(uuid)
 }
 
-pub async fn create_room(db: Pool<Postgres>, seed: &Uuid) -> anyhow::Result<Vec<u8>> {
+pub async fn create_room(
+    db: Pool<Postgres>,
+    seed: &Uuid,
+    creator: Uuid,
+) -> anyhow::Result<Vec<u8>> {
     let mut transaction = db.begin().await?;
 
     let row = sqlx::query("
-        INSERT INTO rooms.rooms(seed, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat)
-        SELECT $1, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat
+        INSERT INTO rooms.rooms(seed, creator, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat)
+        SELECT $1, $2, password, server_password, release_mode, collect_mode, remaining_mode, countdown_mode, hint_cost, location_check_points, disable_item_cheat
             FROM seeds.seeds
             WHERE seeds.id = $1
             RETURNING id
     ")
         .bind(&seed)
+        .bind(&creator)
         .fetch_one(&mut *transaction)
         .await?;
 
     let id = row.try_get("id")?;
 
-    sqlx::query("
+    sqlx::query("INSERT INTO rooms.admins(room, administrator) VALUES ($1, $2)")
+        .bind(&id)
+        .bind(&creator)
+        .execute(&mut *transaction)
+        .await?;
+
+    sqlx::query(
+        "
         INSERT INTO rooms.players(room, seed, player_number, ready, goal_reached)
         SELECT $1, $2, players.number, false, false
             FROM seeds.players
             WHERE players.seed = $2
-    ")
-        .bind(&id)
-        .bind(&seed)
-        .execute(&mut *transaction)
-        .await?;
+    ",
+    )
+    .bind(&id)
+    .bind(&seed)
+    .execute(&mut *transaction)
+    .await?;
 
     transaction.commit().await?;
 

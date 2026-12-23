@@ -1,0 +1,93 @@
+import type { TypedDocumentNode as DocumentNode } from '@graphql-typed-document-node/core';
+export type Maybe<T> = T | null;
+export type InputMaybe<T> = Maybe<T>;
+/** All built-in and custom scalars, mapped to their actual values */
+export type Scalars = {
+  ID: { input: string; output: string; }
+  String: { input: string; output: string; }
+  Boolean: { input: boolean; output: boolean; }
+  Int: { input: number; output: number; }
+  Float: { input: number; output: number; }
+  Upload: { input: unknown; output: unknown; }
+};
+
+export type Game = {
+  __typename?: 'Game';
+  datapackage: Scalars['String']['output'];
+  name: Scalars['String']['output'];
+};
+
+export type ImportSeedResponse = {
+  __typename?: 'ImportSeedResponse';
+  seed: Scalars['String']['output'];
+};
+
+export type Player = {
+  __typename?: 'Player';
+  game: Game;
+  name: Scalars['String']['output'];
+};
+
+export type Room = {
+  __typename?: 'Room';
+  games: Array<Game>;
+  id: Scalars['String']['output'];
+  players: Array<Player>;
+};
+
+export type Seed = {
+  __typename?: 'Seed';
+  games: Array<Game>;
+  id: Scalars['String']['output'];
+};
+
+export type SpawnRoomResponse = {
+  __typename?: 'SpawnRoomResponse';
+  roomId: Scalars['String']['output'];
+};
+
+export type WebhostMutation = {
+  __typename?: 'WebhostMutation';
+  importSeed: ImportSeedResponse;
+  spawnRoom: SpawnRoomResponse;
+};
+
+
+export type WebhostMutationImportSeedArgs = {
+  seedFile: Scalars['Upload']['input'];
+};
+
+
+export type WebhostMutationSpawnRoomArgs = {
+  seed: Scalars['String']['input'];
+};
+
+export type WebhostQuery = {
+  __typename?: 'WebhostQuery';
+  room: Room;
+  seed: Seed;
+};
+
+
+export type WebhostQueryRoomArgs = {
+  room: Scalars['String']['input'];
+};
+
+
+export type WebhostQuerySeedArgs = {
+  seed: Scalars['String']['input'];
+};
+
+/** Internal type. DO NOT USE DIRECTLY. */
+type Exact<T extends { [key: string]: unknown }> = { [K in keyof T]: T[K] };
+/** Internal type. DO NOT USE DIRECTLY. */
+export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
+export type GetSeedQueryVariables = Exact<{
+  seed: string;
+}>;
+
+
+export type GetSeedQuery = { seed: { id: string, games: Array<{ name: string }> } };
+
+
+export const GetSeedDocument = {"kind":"Document","definitions":[{"kind":"OperationDefinition","operation":"query","name":{"kind":"Name","value":"GetSeed"},"variableDefinitions":[{"kind":"VariableDefinition","variable":{"kind":"Variable","name":{"kind":"Name","value":"seed"}},"type":{"kind":"NonNullType","type":{"kind":"NamedType","name":{"kind":"Name","value":"String"}}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"seed"},"arguments":[{"kind":"Argument","name":{"kind":"Name","value":"seed"},"value":{"kind":"Variable","name":{"kind":"Name","value":"seed"}}}],"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"id"}},{"kind":"Field","name":{"kind":"Name","value":"games"},"selectionSet":{"kind":"SelectionSet","selections":[{"kind":"Field","name":{"kind":"Name","value":"name"}}]}}]}}]}}]} as unknown as DocumentNode<GetSeedQuery, GetSeedQueryVariables>;

@@ -1,11 +1,16 @@
-import { Outlet, createRootRoute } from '@tanstack/react-router'
+import { Outlet, createRootRouteWithContext } from '@tanstack/react-router'
 
 import { TanStackRouterDevtoolsPanel } from '@tanstack/react-router-devtools'
 import { TanStackDevtools } from '@tanstack/react-devtools'
 
 import '../styles.css'
+import type { QueryClient } from '@tanstack/react-query'
 
-export const Route = createRootRoute({
+interface RootContext {
+  queryClient: QueryClient
+}
+
+export const Route = createRootRouteWithContext<RootContext>()({
   component: RootComponent,
 })
 

@@ -6,15 +6,16 @@ use crate::http::route::RouterState;
 use crate::http::route::webhost::gql_mutation::WebhostMutation;
 use crate::http::route::webhost::gql_query::WebhostQuery;
 use async_graphql::http::GraphiQLSource;
-use async_graphql::{EmptyMutation, EmptySubscription, Object, Schema};
-use async_graphql_axum::{GraphQL, GraphQLRequest, GraphQLResponse};
-use axum::extract::{Multipart, Path, State};
+use async_graphql::{EmptySubscription, Schema};
+use async_graphql_axum::{GraphQLRequest, GraphQLResponse};
+use axum::extract::{Multipart, Path, Request, State};
 use axum::http::{HeaderName, HeaderValue, StatusCode};
+use axum::middleware::Next;
 use axum::response::{Html, IntoResponse};
 use axum::routing::{get, post, post_service};
-use axum::{Extension, Json, Router};
+use axum::{Extension, Json, Router, middleware};
 use axum_embed::{FallbackBehavior, ServeEmbed};
-use axum_openapi3::utoipa::IntoParams;
+use axum_extra::extract::cookie::Cookie;
 use axum_openapi3::utoipa::openapi::{InfoBuilder, OpenApiBuilder};
 use axum_openapi3::{AddRoute, build_openapi, endpoint};
 use ferry_ap::db;
@@ -22,6 +23,8 @@ use ferry_ap::db::create_seed;
 use ferry_ap::db::seed::GetSeedResponse;
 use ferry_ap::word_list::to_words;
 use serde::{Deserialize, Serialize};
+use tower_cookies::cookie::time::{Duration, OffsetDateTime};
+use tower_cookies::{CookieManagerLayer, Cookies};
 use tower_http::cors::CorsLayer;
 use tracing::error;
 use utoipa::ToSchema;
@@ -30,6 +33,11 @@ use uuid::Uuid;
 #[derive(Clone)]
 struct SchemaExtensionData {
     schema: Schema<WebhostQuery, WebhostMutation, EmptySubscription>,
+}
+
+#[derive(Clone)]
+pub struct WebhostAuthData {
+    session_id: Uuid,
 }
 
 pub fn create_webhost_router() -> Router<RouterState> {
@@ -48,12 +56,14 @@ pub fn create_webhost_router() -> Router<RouterState> {
         .add(get_seed())
         .add(create_room_from_seed())
         .fallback_service(frontend_assets)
+        .layer(middleware::from_fn(auth))
         .layer(Extension(SchemaExtensionData { schema: gql_schema }))
         .layer(
             CorsLayer::new()
                 .allow_origin("*".parse::<HeaderValue>().unwrap())
                 .allow_headers(["content-type".parse::<HeaderName>().unwrap()]),
         )
+        .layer(CookieManagerLayer::new())
 }
 
 async fn graphiql() -> impl IntoResponse {
@@ -63,13 +73,36 @@ async fn graphiql() -> impl IntoResponse {
 async fn graphql_handler(
     state: State<RouterState>,
     schema: Extension<SchemaExtensionData>,
+    webhost_auth: Extension<WebhostAuthData>,
     req: GraphQLRequest,
 ) -> GraphQLResponse {
     schema
         .schema
-        .execute(req.into_inner().data(state.0))
+        .execute(req.into_inner().data(state.0).data(webhost_auth.0))
         .await
         .into()
+}
+
+async fn auth(cookies: Cookies, mut request: Request, next: Next) -> impl IntoResponse {
+    let session_id = if let Some(mut session_id) = cookies.get("session")
+        && let Ok(session_id) = Uuid::parse_str(session_id.value())
+    {
+        session_id
+    } else {
+        Uuid::new_v4()
+    };
+
+    cookies.add({
+        let mut cookie = Cookie::new("session", session_id.to_string());
+        cookie.set_expires(OffsetDateTime::now_utc() + Duration::days(365));
+        cookie
+    });
+
+    request
+        .extensions_mut()
+        .insert(WebhostAuthData { session_id });
+
+    next.run(request).await
 }
 
 #[endpoint(
@@ -97,6 +130,7 @@ struct PostSeedResponse {
 )]
 async fn post_seed(
     state: State<RouterState>,
+    webhost_auth: Extension<WebhostAuthData>,
     mut multipart: Multipart,
 ) -> Result<Json<PostSeedResponse>, StatusCode> {
     while let Some(field) = multipart
@@ -109,10 +143,12 @@ async fn post_seed(
                 .bytes()
                 .await
                 .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-            let seed_uuid = create_seed(state.db.db(), &bytes).await.map_err(|e| {
-                error!("Error importing seed: {}", e);
-                StatusCode::INTERNAL_SERVER_ERROR
-            })?;
+            let seed_uuid = create_seed(state.db.db(), &bytes, webhost_auth.session_id)
+                .await
+                .map_err(|e| {
+                    error!("Error importing seed: {}", e);
+                    StatusCode::INTERNAL_SERVER_ERROR
+                })?;
 
             return Ok(Json(PostSeedResponse {
                 seed_uuid: seed_uuid.to_string(),
@@ -159,10 +195,11 @@ struct CreateRoomFromSeedResponse {
 )]
 async fn create_room_from_seed(
     state: State<RouterState>,
+    webhost_auth: Extension<WebhostAuthData>,
     Path(SeedPath { seed }): Path<SeedPath>,
 ) -> Result<Json<CreateRoomFromSeedResponse>, StatusCode> {
     let seed = Uuid::parse_str(&seed).map_err(|_| StatusCode::NOT_FOUND)?;
-    let room_id = db::create_room(state.db.db(), &seed)
+    let room_id = db::create_room(state.db.db(), &seed, webhost_auth.session_id)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
 

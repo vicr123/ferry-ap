@@ -1,5 +1,5 @@
 use crate::http::route::RouterState;
-use crate::http::route::webhost::CreateRoomFromSeedResponse;
+use crate::http::route::webhost::{CreateRoomFromSeedResponse, WebhostAuthData};
 use async_graphql::{Context, Object, SimpleObject, Upload};
 use axum::Json;
 use axum::http::StatusCode;
@@ -29,12 +29,13 @@ impl WebhostMutation {
         seed_file: Upload,
     ) -> async_graphql::Result<ImportSeedResponse> {
         let state = ctx.data::<RouterState>()?;
+        let webhost_auth = ctx.data::<WebhostAuthData>()?;
         let seed_file = seed_file.value(ctx)?;
 
         let mut bytes = Vec::new();
         seed_file.into_read().read_to_end(&mut bytes)?;
 
-        let seed_uuid = create_seed(state.db.db(), &bytes).await?;
+        let seed_uuid = create_seed(state.db.db(), &bytes, webhost_auth.session_id).await?;
 
         Ok(ImportSeedResponse {
             seed: seed_uuid.into(),
@@ -47,9 +48,10 @@ impl WebhostMutation {
         seed: String,
     ) -> async_graphql::Result<SpawnRoomResponse> {
         let state = ctx.data::<RouterState>()?;
+        let webhost_auth = ctx.data::<WebhostAuthData>()?;
         let uuid = Uuid::parse_str(&seed)?;
 
-        let room_id = db::create_room(state.db.db(), &uuid).await?;
+        let room_id = db::create_room(state.db.db(), &uuid, webhost_auth.session_id).await?;
 
         Ok(SpawnRoomResponse {
             room_id: to_words(&room_id),

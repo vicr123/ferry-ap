@@ -1,0 +1,8 @@
+query GetSeed($seed: String!) {
+    seed(seed: $seed) {
+        id
+        games {
+            name
+        }
+    }
+}
