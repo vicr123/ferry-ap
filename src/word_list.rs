@@ -1,3 +1,4 @@
+use std::fmt::Display;
 use include_lines::static_include_lines;
 
 static_include_lines!(WORD_LIST, "word_list.txt");
@@ -5,6 +6,14 @@ static_include_lines!(WORD_LIST, "word_list.txt");
 #[derive(PartialEq, Copy, Clone)]
 pub enum Error {
     InvalidWord,
+}
+
+impl Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::InvalidWord => write!(f, "Invalid word"),
+        }
+    }
 }
 
 pub fn word(index: u16) -> &'static str {

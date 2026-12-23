@@ -10,6 +10,7 @@ use ferry_ap::multiworld_parsing::Multiworld;
 use sqlx::postgres::PgPoolOptions;
 use std::fs::File;
 use std::io::Read;
+use rust_embed::RustEmbed;
 use tracing::error;
 
 #[derive(Parser, Debug, Clone)]
@@ -21,6 +22,10 @@ struct Args {
     #[clap(short, long)]
     configuration_file: Option<String>,
 }
+
+#[derive(RustEmbed, Clone)]
+#[folder = "./frontend/dist"]
+pub struct FrontendAssets;
 
 #[tokio::main]
 async fn main() {
@@ -63,11 +68,4 @@ async fn main() {
     }
 
     start_web_server(&config, db).await;
-
-    let mut ap_file = File::open("/home/victor/Documents/Apps/Archipelago/output/AP_36212601253313407143/AP_36212601253313407143.archipelago").unwrap();
-    let mut contents = Vec::new();
-    ap_file.read_to_end(&mut contents).unwrap();
-    let ap_multiworld = Multiworld::new_from_archipelago_file(&contents).unwrap();
-
-    println!("{:?}", ap_multiworld);
 }
