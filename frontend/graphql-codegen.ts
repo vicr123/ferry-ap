@@ -6,7 +6,7 @@ const config: CodegenConfig = {
   ignoreNoDocuments: true,
   generates: {
     './src/graphql/generated/graphql.ts': {
-      plugins: ['typescript', 'typescript-operations', 'typed-document-node'],
+      plugins: ['typescript-operations', 'typed-document-node'],
       config: {
         useTypeImports: true,
         scalars: {

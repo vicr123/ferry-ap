@@ -1,13 +1,13 @@
 use crate::http::route::RouterState;
-use crate::http::route::webhost::{CreateRoomFromSeedResponse, WebhostAuthData};
-use async_graphql::{Context, Object, SimpleObject, Upload};
-use axum::Json;
-use axum::http::StatusCode;
+use crate::http::route::webhost::gql_query::Room;
+use crate::http::route::webhost::{JwtClaims, WebhostAuthData};
+use async_graphql::{Context, Enum, Object, SimpleObject, Upload};
 use ferry_ap::db;
 use ferry_ap::db::create_seed;
-use ferry_ap::word_list::to_words;
+use ferry_ap::word_list::{from_words, to_words};
 use std::io::Read;
 use uuid::Uuid;
+use crate::jwt_manager::JwtManager;
 
 pub struct WebhostMutation;
 
@@ -19,6 +19,25 @@ pub struct ImportSeedResponse {
 #[derive(SimpleObject)]
 pub struct SpawnRoomResponse {
     pub room_id: String,
+}
+
+#[derive(Enum, Copy, Clone, Eq, PartialEq)]
+pub enum RoomPassword {
+    Password,
+    AdminPassword
+}
+
+#[derive(SimpleObject)]
+pub struct OperationResult {
+    ok: bool,
+}
+
+impl OperationResult {
+    pub fn success() -> Self {
+        OperationResult {
+            ok: true,
+        }
+    }
 }
 
 #[Object]
@@ -56,5 +75,29 @@ impl WebhostMutation {
         Ok(SpawnRoomResponse {
             room_id: to_words(&room_id),
         })
+    }
+
+    async fn change_room_password(&self, ctx: &Context<'_>, room_id: String, password_type: RoomPassword, password: Option<String>, modification_token: String) -> async_graphql::Result<OperationResult> {
+        let state = ctx.data::<RouterState>()?;
+        let jwt = ctx.data::<JwtManager>()?;
+        let room_id = from_words(&room_id)?;
+
+        let jwt_claims = jwt.verify::<JwtClaims>(&modification_token)?;
+        if jwt_claims.custom.room_id != room_id {
+            return Err(async_graphql::Error::new("Invalid modification token"));
+        }
+
+        let room_db =
+            state.db.room(&room_id);
+        match password_type {
+            RoomPassword::Password => {
+                room_db.update_room_password(password.as_ref().map(|s| s.as_str())).await?;
+            }
+            RoomPassword::AdminPassword => {
+                room_db.update_room_admin_password(password.as_ref().map(|s| s.as_str())).await?;
+            }
+        }
+
+        Ok(OperationResult::success())
     }
 }

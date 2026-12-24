@@ -5,6 +5,7 @@ query GetRoom($room: String!) {
         connectionUrl
         isAdmin
         isCreator
+        hasPassword
         hasAdminPassword
         players {
             name

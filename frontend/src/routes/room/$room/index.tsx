@@ -8,8 +8,9 @@ import { Heading } from '#/components/Heading.tsx'
 import { Trans, useTranslation } from 'react-i18next'
 import { Section } from '#/components/Section.tsx'
 
-import Styles from './index.module.css'
 import { Button } from '#/components/Button.tsx'
+import { ActionCard } from '#/components/ActionCard.tsx'
+import { ActionCardList } from '#/components/ActionCardList.tsx'
 
 export const Route = createFileRoute('/room/$room/')({
   component: RouteComponent,
@@ -37,14 +38,14 @@ function RouteComponent() {
     <div>
       <Heading title={t('ROOM_TITLE', { room: room })} />
       <Section>
-        <Trans i18nKey={'ROOM_INFORMATION'}>
-          You can connect to this room at{' '}
-          <code>{roomInformation.room.connectionUrl}</code>.
-        </Trans>
+        <Trans
+          i18nKey={'ROOM_INFORMATION'}
+          values={{ code: roomInformation.room.connectionUrl }}
+          components={{ code: <code /> }}
+        />
       </Section>
       <Section>
-        Players
-        <div className={Styles.playerList}>
+        <ActionCardList title={t('ROOM_PLAYERS')}>
           {roomInformation.room.players.map((player) => (
             <Player
               player={player}
@@ -52,7 +53,7 @@ function RouteComponent() {
               connectionUrl={roomInformation.room.connectionUrl}
             />
           ))}
-        </div>
+        </ActionCardList>
       </Section>
       <Section>
         <div>
@@ -83,21 +84,16 @@ function Player({
   connectionUrl: string
 }) {
   const { t } = useTranslation()
+
   return (
-    <div className={Styles.player}>
-      <span className={Styles.name}>{player.name}</span>
-      <span className={Styles.game}>{player.game.name}</span>
-      <div className={Styles.buttons}>
-        <Button
-          onClick={() => {
-            window.location.href = `archipelago://${player.name}:None@${connectionUrl}?game=${player.game.name}`
-          }}
-        >
-          {t('ROOM_PLAYER_CONNECT')}
-        </Button>
-      </div>
-    </div>
+    <ActionCard title={player.name} subtitle={player.game.name}>
+      <Button
+        onClick={() => {
+          window.location.href = `archipelago://${player.name}:None@${connectionUrl}?game=${player.game.name}`
+        }}
+      >
+        {t('ROOM_PLAYER_CONNECT')}
+      </Button>
+    </ActionCard>
   )
 }
-
-// archipelago://JPJigsaw:None@archipelago.gg:63150?game=Jigsaw&room=lePMsCKxQmy4B7bcAeX7bw

@@ -1,5 +1,5 @@
 use crate::http::route::RouterState;
-use crate::http::route::webhost::{WebhostAuthData, auth};
+use crate::http::route::webhost::{auth, JwtClaims, WebhostAuthData};
 use async_graphql::{Context, Error, ErrorExtensions, Object, SimpleObject};
 use axum::http::StatusCode;
 use clap::builder::Str;
@@ -31,6 +31,7 @@ pub struct Room {
     connection_url: String,
     is_creator: bool,
     is_admin: bool,
+    has_password: bool,
     has_admin_password: bool,
     players: Vec<Player>,
     games: Vec<Game>,
@@ -169,6 +170,7 @@ impl WebhostQuery {
             connection_url,
             is_creator: room.creator == auth.session_id,
             is_admin: room.admins.contains(&auth.session_id),
+            has_password: room.password.is_some(),
             has_admin_password: room.server_password.is_some(),
             players,
             games,
@@ -198,12 +200,14 @@ impl WebhostQuery {
                 return Err(RoomAdministrationTokenError::AdminPasswordRequired.extend());
             };
 
-            if !check_password(Some(&db_admin_password), Some(&admin_password))? {
-                return Err(RoomAdministrationTokenError::Unauthorized.extend());
+            if !check_password(Some(&admin_password), Some(&db_admin_password))? {
+                return Err(RoomAdministrationTokenError::AdminPasswordIncorrect.extend());
             }
         }
 
-        let claims = Claims::create(Duration::from_hours(1));
+        let claims = Claims::with_custom_claims(JwtClaims {
+            room_id
+        }, Duration::from_hours(1));
         Ok(jwt.sign(claims)?)
     }
 }

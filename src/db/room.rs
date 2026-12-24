@@ -5,6 +5,7 @@ use serde_json::Value;
 use sqlx::{Pool, Postgres, Row};
 use std::collections::HashMap;
 use uuid::Uuid;
+use crate::util::hash_password;
 
 #[derive(Clone)]
 pub struct RoomWrapper {
@@ -282,6 +283,26 @@ impl RoomWrapper {
                 })
             })
             .collect()
+    }
+
+    pub async fn update_room_password(self, password: Option<&str>) -> anyhow::Result<()> {
+        sqlx::query("UPDATE rooms.rooms SET password = $1 WHERE id = $2")
+            .bind(hash_password(password)?)
+            .bind(&self.id)
+            .execute(&self.db)
+            .await?;
+
+        Ok(())
+    }
+
+    pub async fn update_room_admin_password(self, password: Option<&str>) -> anyhow::Result<()> {
+        sqlx::query("UPDATE rooms.rooms SET server_password = $1 WHERE id = $2")
+            .bind(hash_password(password)?)
+            .bind(&self.id)
+            .execute(&self.db)
+            .await?;
+
+        Ok(())
     }
 }
 

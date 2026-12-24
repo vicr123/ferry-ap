@@ -41,6 +41,11 @@ pub struct WebhostAuthData {
     session_id: Uuid,
 }
 
+#[derive(Serialize, Deserialize)]
+pub struct JwtClaims {
+    room_id: Vec<u8>
+}
+
 pub fn create_webhost_router(config: &crate::config::Config) -> Router<RouterState> {
     let gql_schema = Schema::build(WebhostQuery, WebhostMutation, EmptySubscription).finish();
     let jwt_manager = JwtManager::new();

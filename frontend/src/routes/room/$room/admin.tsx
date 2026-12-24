@@ -5,6 +5,7 @@ import {
   type ComponentProps,
   type Dispatch,
   type SetStateAction,
+  Suspense,
   useEffect,
   useState,
 } from 'react'
@@ -12,12 +13,36 @@ import { useQuery } from '@tanstack/react-query'
 import { gqlClient } from '#/graphql/client.ts'
 import { GetRoomAdministrationTokenDocument } from '#/graphql/generated/graphql.ts'
 import { Section } from '#/components/Section.tsx'
+import { ManagementInterface } from '#/routes/room/$room/-management/ManagementInterface.tsx'
+import Styles from './admin.module.css'
+import { FormField } from '#/components/FormField.tsx'
+import { Button } from '#/components/Button.tsx'
 
 export const Route = createFileRoute('/room/$room/admin')({
   component: RouteComponent,
 })
 
 function RouteComponent() {
+  const { room } = Route.useParams()
+  const { t } = useTranslation()
+
+  return (
+    <Suspense
+      fallback={
+        <div>
+          <Heading
+            title={t('ROOM_ADMIN_TITLE', { room })}
+            backLink={{ to: '/room/$room', params: { room: room } }}
+          />
+        </div>
+      }
+    >
+      <AdminInterfacePage />
+    </Suspense>
+  )
+}
+
+function AdminInterfacePage() {
   const { room } = Route.useParams()
   const { t } = useTranslation()
 
@@ -45,8 +70,9 @@ function RouteComponent() {
         title={t('ROOM_ADMIN_TITLE', { room })}
         backLink={{ to: '/room/$room', params: { room: room } }}
       />
-      {getAdministrationToken.isPending && <Section>Loading...</Section>}
-      {getAdministrationToken.error && (
+      {getAdministrationToken.isPending ? (
+        <Section>Loading...</Section>
+      ) : getAdministrationToken.error ? (
         <ManageError
           setAdministrationPassword={setAdministrationPassword}
           administrationPassword={administrationPassword}
@@ -57,9 +83,9 @@ function RouteComponent() {
             >['error']
           }
         />
-      )}
-      {getAdministrationToken.data && (
+      ) : (
         <ManagementInterface
+          room={room}
           token={getAdministrationToken.data.roomAdministrationToken}
         />
       )}
@@ -89,12 +115,22 @@ function ManageError({
     error.extensions.code == 'ADMIN_PASSWORD_REQUIRED' ||
     error.extensions.code == 'ADMIN_PASSWORD_INCORRECT'
   ) {
-    return <Section>Administration password etc.</Section>
+    return (
+      <Section>
+        <div className={Styles.spacer}>
+          <span>{t('ROOM_ADMIN_PASSWORD_REQUIRED')}</span>
+          <FormField label={t('ROOM_ADMIN_ADMIN_PASSWORD')}>
+            <input
+              type={'password'}
+              value={administrationPassword}
+              onChange={(e) => setAdministrationPassword(e.target.value)}
+            />
+          </FormField>
+          <Button onClick={onRetry}>{t('ROOM_ADMIN_LOGIN')}</Button>
+        </div>
+      </Section>
+    )
   } else {
     return <Section>{t('ROOM_ADMIN_UNAUTHORIZED')}</Section>
   }
-}
-
-function ManagementInterface({ token }: { token: string }) {
-  return <Section>Welcome to the management interface</Section>
 }

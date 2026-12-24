@@ -1,0 +1,24 @@
+.card {
+    padding: 8px;
+    background-color: var(--secondary-background-color);
+
+    display: grid;
+    grid-template-areas: "title buttons" "subtitle buttons";
+    grid-template-columns: 1fr max-content;
+    gap: 2px;
+}
+
+.title {
+    grid-area: title;
+}
+
+.subtitle {
+    grid-area: subtitle;
+    font-size: 10pt;
+}
+
+.buttons {
+    grid-area: buttons;
+    display: flex;
+    gap: 4px;
+}

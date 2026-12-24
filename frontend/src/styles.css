@@ -33,3 +33,6 @@ body {
   margin: 0;
 }
 
+input {
+  width: 100%;
+}
