@@ -1,3 +1,5 @@
 {
-
+  "UPLOAD_SEED": "After generating a multiworld with Archipelago, you can upload it here to host it on this website.",
+  "UPLOAD_SEED_DRAG_DROP": "You can also just drag and drop the file here.",
+  "UPLOAD_SEED_SELECT_FILE": "Select File"
 }

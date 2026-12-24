@@ -1,0 +1,5 @@
+mutation ImportSeed($seedFile: Upload!) {
+    importSeed(seedFile: $seedFile) {
+        seed
+    }
+}

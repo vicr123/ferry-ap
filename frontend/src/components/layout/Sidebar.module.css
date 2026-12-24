@@ -1,0 +1,28 @@
+.sidebar {
+    grid-area: sidebar;
+    border-right: 1px solid var(--background-color);
+    background: var(--secondary-background-color);
+
+    display: flex;
+    flex-direction: column;
+}
+
+.sidebarTop {
+    margin: 8px;
+}
+
+.sidebarItem {
+    margin-left: 4px;
+    margin-top: 2px;
+    margin-bottom: 2px;
+    padding-left: 4px;
+    padding-top: 6px;
+    padding-bottom: 6px;
+
+    color: var(--foreground-color);
+    text-decoration: none;
+}
+
+.selected {
+    background: var(--background-color);
+}

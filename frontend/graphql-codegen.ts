@@ -9,6 +9,9 @@ const config: CodegenConfig = {
       plugins: ['typescript', 'typescript-operations', 'typed-document-node'],
       config: {
         useTypeImports: true,
+        scalars: {
+          Upload: 'Blob',
+        },
       },
     },
   },

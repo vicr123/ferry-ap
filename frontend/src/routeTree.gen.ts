@@ -10,11 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as SeedIndexRouteImport } from './routes/seed/index'
 import { Route as SeedSeedRouteImport } from './routes/seed/$seed'
+import { Route as SeedUploadRouteImport } from './routes/seed/upload'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SeedIndexRoute = SeedIndexRouteImport.update({
+  id: '/seed/',
+  path: '/seed/',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SeedSeedRoute = SeedSeedRouteImport.update({
@@ -22,31 +29,44 @@ const SeedSeedRoute = SeedSeedRouteImport.update({
   path: '/seed/$seed',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SeedUploadRoute = SeedUploadRouteImport.update({
+  id: '/seed/upload',
+  path: '/seed/upload',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/seed/$seed': typeof SeedSeedRoute
+  '/seed/upload': typeof SeedUploadRoute
+  '/seed/': typeof SeedIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/seed/$seed': typeof SeedSeedRoute
+  '/seed/upload': typeof SeedUploadRoute
+  '/seed': typeof SeedIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/seed/$seed': typeof SeedSeedRoute
+  '/seed/upload': typeof SeedUploadRoute
+  '/seed/': typeof SeedIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/seed/$seed'
+  fullPaths: '/' | '/seed/$seed' | '/seed/upload' | '/seed/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/seed/$seed'
-  id: '__root__' | '/' | '/seed/$seed'
+  to: '/' | '/seed/$seed' | '/seed/upload' | '/seed'
+  id: '__root__' | '/' | '/seed/$seed' | '/seed/upload' | '/seed/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   SeedSeedRoute: typeof SeedSeedRoute
+  SeedUploadRoute: typeof SeedUploadRoute
+  SeedIndexRoute: typeof SeedIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -58,11 +78,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/seed/': {
+      id: '/seed/'
+      path: '/seed'
+      fullPath: '/seed/'
+      preLoaderRoute: typeof SeedIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/seed/$seed': {
       id: '/seed/$seed'
       path: '/seed/$seed'
       fullPath: '/seed/$seed'
       preLoaderRoute: typeof SeedSeedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/seed/upload': {
+      id: '/seed/upload'
+      path: '/seed/upload'
+      fullPath: '/seed/upload'
+      preLoaderRoute: typeof SeedUploadRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -71,6 +105,8 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   SeedSeedRoute: SeedSeedRoute,
+  SeedUploadRoute: SeedUploadRoute,
+  SeedIndexRoute: SeedIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

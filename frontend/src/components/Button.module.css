@@ -1,0 +1,6 @@
+.button {
+    background-color: var(--secondary-background-color);
+    border: 1px solid var(--background-color);
+    color: var(--foreground-color);
+    cursor: pointer;
+}

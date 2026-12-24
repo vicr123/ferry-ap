@@ -1,0 +1,9 @@
+:global(.rtl) .flipIcon {
+    transform: rotate(180deg);
+}
+
+@media (prefers-color-scheme: dark) {
+    .icon {
+        filter: invert();
+    }
+}
