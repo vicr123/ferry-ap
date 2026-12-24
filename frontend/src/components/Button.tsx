@@ -1,6 +1,10 @@
 import type { ReactNode } from 'react'
 import Styles from './Button.module.css'
-import { Link } from '@tanstack/react-router'
+import {
+  Link,
+  type RegisteredRouter,
+  type ValidateLinkOptions,
+} from '@tanstack/react-router'
 
 interface ButtonProps {
   children: ReactNode
@@ -9,22 +13,26 @@ interface ButtonProps {
   disabled?: boolean
 }
 
-interface LinkButtonProps {
+interface LinkButtonProps<TRouter extends RegisteredRouter, TOptions> {
   children: ReactNode
   onClick?: never
-  link: string
+  link: ValidateLinkOptions<TRouter, TOptions>
   disabled?: boolean
 }
 
-export function Button({
+export function Button<
+  TRouter extends RegisteredRouter = RegisteredRouter,
+  TOptions = unknown,
+>({
   children,
   link,
   onClick,
   disabled,
-}: ButtonProps | LinkButtonProps) {
+}: ButtonProps | LinkButtonProps<TRouter, TOptions>) {
   if (link) {
     return (
-      <Link className={Styles.button} to={link} disabled={disabled}>
+      // @ts-expect-error
+      <Link {...link} className={Styles.button} disabled={disabled}>
         {children}
       </Link>
     )

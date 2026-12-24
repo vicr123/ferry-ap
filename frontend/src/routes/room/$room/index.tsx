@@ -8,10 +8,10 @@ import { Heading } from '#/components/Heading.tsx'
 import { Trans, useTranslation } from 'react-i18next'
 import { Section } from '#/components/Section.tsx'
 
-import Styles from './$room.module.css'
+import Styles from './index.module.css'
 import { Button } from '#/components/Button.tsx'
 
-export const Route = createFileRoute('/room/$room')({
+export const Route = createFileRoute('/room/$room/')({
   component: RouteComponent,
   loader: async ({ context, params: { room } }) =>
     await context.queryClient.query({
@@ -27,6 +27,11 @@ function RouteComponent() {
   const roomInformation = Route.useLoaderData()
   const { room } = Route.useParams()
   const { t } = useTranslation()
+
+  const canAdministrate =
+    roomInformation.room.isCreator ||
+    roomInformation.room.isAdmin ||
+    roomInformation.room.hasAdminPassword
 
   return (
     <div>
@@ -51,9 +56,19 @@ function RouteComponent() {
       </Section>
       <Section>
         <div>
-          <Button link={`/seed/${roomInformation.room.seed}`}>
+          <Button
+            link={{
+              to: '/seed/$seed',
+              params: { seed: roomInformation.room.seed },
+            }}
+          >
             {t('ROOM_PLAYER_GO_TO_SEED')}
           </Button>
+          {canAdministrate && (
+            <Button link={{ to: '/room/$room/admin', params: { room: room } }}>
+              {t('ROOM_PLAYER_ADMINISTRATE')}
+            </Button>
+          )}
         </div>
       </Section>
     </div>

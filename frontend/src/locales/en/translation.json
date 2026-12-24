@@ -10,5 +10,8 @@
   "SEED_TITLE": "Seed {{seed}}",
   "ROOM_TITLE": "Room {{room}}",
   "ROOM_PLAYER_CONNECT": "Connect with Archipelago Client",
-  "ROOM_PLAYER_GO_TO_SEED": "View Seed"
+  "ROOM_PLAYER_GO_TO_SEED": "View Seed",
+  "ROOM_PLAYER_ADMINISTRATE": "Manage Room",
+  "ROOM_ADMIN_TITLE": "Room {{room}} - Administration",
+  "ROOM_ADMIN_UNAUTHORIZED": "You do not have the necessary permissions to administrate this room."
 }

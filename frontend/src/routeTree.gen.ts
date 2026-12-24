@@ -10,19 +10,15 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
-import { Route as RoomRoomRouteImport } from './routes/room/$room'
 import { Route as SeedIndexRouteImport } from './routes/seed/index'
 import { Route as SeedSeedRouteImport } from './routes/seed/$seed'
 import { Route as SeedUploadRouteImport } from './routes/seed/upload'
+import { Route as RoomRoomIndexRouteImport } from './routes/room/$room/index'
+import { Route as RoomRoomAdminRouteImport } from './routes/room/$room/admin'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const RoomRoomRoute = RoomRoomRouteImport.update({
-  id: '/room/$room',
-  path: '/room/$room',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SeedIndexRoute = SeedIndexRouteImport.update({
@@ -40,44 +36,76 @@ const SeedUploadRoute = SeedUploadRouteImport.update({
   path: '/seed/upload',
   getParentRoute: () => rootRouteImport,
 } as any)
+const RoomRoomIndexRoute = RoomRoomIndexRouteImport.update({
+  id: '/room/$room/',
+  path: '/room/$room/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RoomRoomAdminRoute = RoomRoomAdminRouteImport.update({
+  id: '/room/$room/admin',
+  path: '/room/$room/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/room/$room': typeof RoomRoomRoute
   '/seed/$seed': typeof SeedSeedRoute
   '/seed/upload': typeof SeedUploadRoute
   '/seed/': typeof SeedIndexRoute
+  '/room/$room/admin': typeof RoomRoomAdminRoute
+  '/room/$room/': typeof RoomRoomIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/room/$room': typeof RoomRoomRoute
   '/seed/$seed': typeof SeedSeedRoute
   '/seed/upload': typeof SeedUploadRoute
   '/seed': typeof SeedIndexRoute
+  '/room/$room/admin': typeof RoomRoomAdminRoute
+  '/room/$room': typeof RoomRoomIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
-  '/room/$room': typeof RoomRoomRoute
   '/seed/$seed': typeof SeedSeedRoute
   '/seed/upload': typeof SeedUploadRoute
   '/seed/': typeof SeedIndexRoute
+  '/room/$room/admin': typeof RoomRoomAdminRoute
+  '/room/$room/': typeof RoomRoomIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/room/$room' | '/seed/$seed' | '/seed/upload' | '/seed/'
+  fullPaths:
+    | '/'
+    | '/seed/$seed'
+    | '/seed/upload'
+    | '/seed/'
+    | '/room/$room/admin'
+    | '/room/$room/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/room/$room' | '/seed/$seed' | '/seed/upload' | '/seed'
+  to:
+    | '/'
+    | '/seed/$seed'
+    | '/seed/upload'
+    | '/seed'
+    | '/room/$room/admin'
+    | '/room/$room'
   id:
-    '__root__' | '/' | '/room/$room' | '/seed/$seed' | '/seed/upload' | '/seed/'
+    | '__root__'
+    | '/'
+    | '/seed/$seed'
+    | '/seed/upload'
+    | '/seed/'
+    | '/room/$room/admin'
+    | '/room/$room/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
-  RoomRoomRoute: typeof RoomRoomRoute
   SeedSeedRoute: typeof SeedSeedRoute
   SeedUploadRoute: typeof SeedUploadRoute
   SeedIndexRoute: typeof SeedIndexRoute
+  RoomRoomAdminRoute: typeof RoomRoomAdminRoute
+  RoomRoomIndexRoute: typeof RoomRoomIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -87,13 +115,6 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/room/$room': {
-      id: '/room/$room'
-      path: '/room/$room'
-      fullPath: '/room/$room'
-      preLoaderRoute: typeof RoomRoomRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/seed/': {
@@ -117,15 +138,30 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SeedUploadRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/room/$room/': {
+      id: '/room/$room/'
+      path: '/room/$room'
+      fullPath: '/room/$room/'
+      preLoaderRoute: typeof RoomRoomIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/room/$room/admin': {
+      id: '/room/$room/admin'
+      path: '/room/$room/admin'
+      fullPath: '/room/$room/admin'
+      preLoaderRoute: typeof RoomRoomAdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
-  RoomRoomRoute: RoomRoomRoute,
   SeedSeedRoute: SeedSeedRoute,
   SeedUploadRoute: SeedUploadRoute,
   SeedIndexRoute: SeedIndexRoute,
+  RoomRoomAdminRoute: RoomRoomAdminRoute,
+  RoomRoomIndexRoute: RoomRoomIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

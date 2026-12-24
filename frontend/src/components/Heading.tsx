@@ -1,13 +1,20 @@
 import Styles from './Heading.module.css'
 import { Button } from '#/components/Button.tsx'
 import { Icon } from '#/components/Icon.tsx'
+import type {
+  RegisteredRouter,
+  ValidateLinkOptions,
+} from '@tanstack/react-router'
 
-export function Heading({
+export function Heading<
+  TRouter extends RegisteredRouter = RegisteredRouter,
+  TOptions = unknown,
+>({
   title,
   backLink,
 }: {
   title: string
-  backLink?: string
+  backLink?: ValidateLinkOptions<TRouter, TOptions>
 }) {
   return (
     <div className={Styles.heading}>

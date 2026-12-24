@@ -5,6 +5,7 @@ use crate::FrontendAssets;
 use crate::http::route::RouterState;
 use crate::http::route::webhost::gql_mutation::WebhostMutation;
 use crate::http::route::webhost::gql_query::WebhostQuery;
+use crate::jwt_manager::JwtManager;
 use async_graphql::http::GraphiQLSource;
 use async_graphql::{EmptySubscription, Schema};
 use async_graphql_axum::{GraphQLRequest, GraphQLResponse};
@@ -42,6 +43,7 @@ pub struct WebhostAuthData {
 
 pub fn create_webhost_router(config: &crate::config::Config) -> Router<RouterState> {
     let gql_schema = Schema::build(WebhostQuery, WebhostMutation, EmptySubscription).finish();
+    let jwt_manager = JwtManager::new();
 
     let frontend_assets = ServeEmbed::<FrontendAssets>::with_parameters(
         Some("index.html".to_string()),
@@ -57,6 +59,7 @@ pub fn create_webhost_router(config: &crate::config::Config) -> Router<RouterSta
         .add(create_room_from_seed())
         .fallback_service(frontend_assets)
         .layer(middleware::from_fn(auth))
+        .layer(Extension(jwt_manager))
         .layer(Extension(config.clone()))
         .layer(Extension(SchemaExtensionData { schema: gql_schema }))
         .layer(
@@ -76,11 +79,18 @@ async fn graphql_handler(
     schema: Extension<SchemaExtensionData>,
     webhost_auth: Extension<WebhostAuthData>,
     config: Extension<crate::config::Config>,
+    jwt_manager: Extension<JwtManager>,
     req: GraphQLRequest,
 ) -> GraphQLResponse {
     schema
         .schema
-        .execute(req.into_inner().data(state.0).data(webhost_auth.0).data(config.0))
+        .execute(
+            req.into_inner()
+                .data(state.0)
+                .data(webhost_auth.0)
+                .data(config.0)
+                .data(jwt_manager.0),
+        )
         .await
         .into()
 }

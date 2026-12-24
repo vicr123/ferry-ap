@@ -45,7 +45,10 @@ function RouteComponent() {
 
   return (
     <div>
-      <Heading title={t('SEED_TITLE', { seed: seed })} backLink={'/seed'} />
+      <Heading
+        title={t('SEED_TITLE', { seed: seed })}
+        backLink={{ to: '/seed' }}
+      />
       Response: {JSON.stringify(seedInformation, null, 4)}
       <Button onClick={onSpawnRoom}>Spawn Room</Button>
     </div>

@@ -1,0 +1,3 @@
+query GetRoomAdministrationToken($room: String!, $adminPassword: String) {
+    roomAdministrationToken(room: $room, adminPassword: $adminPassword)
+}

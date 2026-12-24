@@ -1,6 +1,7 @@
 mod config;
 mod http;
 mod room_broker;
+mod jwt_manager;
 
 use crate::http::start_web_server;
 use ::config::Config;
