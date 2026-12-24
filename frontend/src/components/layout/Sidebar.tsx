@@ -5,7 +5,7 @@ import { Link } from '@tanstack/react-router'
 export function Sidebar() {
   return (
     <nav className={Styles.sidebar}>
-      <div className={Styles.sidebarTop}>Sidebar</div>
+      <div className={Styles.sidebarTop}>Ferry</div>
       <SidebarItem slug="/">Home</SidebarItem>
       <SidebarItem slug={'/seed/upload'}>Upload New Seed</SidebarItem>
       <SidebarItem slug={'/seed'}>Seeds</SidebarItem>

@@ -6,6 +6,10 @@
     flex-grow: 1;
 }
 
+.dragOver {
+    background: cornflowerblue;
+}
+
 .centered {
     width: 600px;
     background-color: var(--secondary-background-color);
