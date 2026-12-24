@@ -1,0 +1,23 @@
+.heading {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 12px;
+}
+
+.h1 {
+    display: flex;
+    align-items: center;
+    font-weight: normal;
+    margin: 0;
+    font-size: 15pt;
+    height: 32px;
+}
+
+.buttonContent {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+}

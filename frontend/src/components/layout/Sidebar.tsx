@@ -1,14 +1,17 @@
 import Styles from './Sidebar.module.css'
-import type { ReactNode } from 'react'
+import  { type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
+import { useTranslation } from 'react-i18next'
 
 export function Sidebar() {
+  const {t} = useTranslation();
+
   return (
     <nav className={Styles.sidebar}>
       <div className={Styles.sidebarTop}>Ferry</div>
-      <SidebarItem slug="/">Home</SidebarItem>
-      <SidebarItem slug={'/seed/upload'}>Upload New Seed</SidebarItem>
-      <SidebarItem slug={'/seed'}>Seeds</SidebarItem>
+      <SidebarItem slug="/">{t("SIDEBAR_HOME")}</SidebarItem>
+      <SidebarItem slug={'/seed/upload'}>{t("SIDEBAR_UPLOAD_NEW_SEED")}</SidebarItem>
+      <SidebarItem slug={'/seed'}>{t("SIDEBAR_SEEDS")}</SidebarItem>
     </nav>
   )
 }

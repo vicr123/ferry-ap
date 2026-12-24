@@ -4,6 +4,7 @@ use axum::http::StatusCode;
 use clap::builder::Str;
 use ferry_ap::word_list::{from_words, to_words};
 use uuid::Uuid;
+use crate::http::route::webhost::{auth, WebhostAuthData};
 
 pub struct WebhostQuery;
 
@@ -34,6 +35,17 @@ pub struct Player {
 
 #[Object]
 impl WebhostQuery {
+    async fn user_seeds(&self, ctx: &Context<'_>) -> async_graphql::Result<Vec<Seed>> {
+        let state = ctx.data::<RouterState>()?;
+        let auth = ctx.data::<WebhostAuthData>()?;
+        let seeds = state.db.clone().user_seeds(&auth.session_id).await?;
+        
+        Ok(seeds.iter().map(|seed| Seed {
+            id: seed.seed.clone(),
+            games: Vec::new(),
+        }).collect())
+    }
+
     async fn seed(&self, ctx: &Context<'_>, seed: String) -> async_graphql::Result<Seed> {
         let state = ctx.data::<RouterState>()?;
         let uuid = Uuid::parse_str(&seed)?;

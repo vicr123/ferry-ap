@@ -2,19 +2,13 @@ pub mod room;
 pub mod seed;
 
 use crate::db::room::RoomWrapper;
-use crate::db::seed::SeedWrapper;
-use crate::multiworld_parsing::{Multiworld, ReleaseCollectMode, RemainingMode};
+use crate::db::seed::{GetSeedResponse, SeedWrapper};
+use crate::multiworld_parsing::Multiworld;
 use crate::util::hash_password;
 use async_trait::async_trait;
-use axum::body::Bytes;
-use chrono::{Local, Utc};
+use chrono::Local;
 use runzip::{ReadAt, ZipExtractor};
-use serde::Serialize;
-use serde_json::{Value, from_value};
-use sqlx::{Executor, Pool, Postgres, QueryBuilder, Row, Statement};
-use std::arch::x86_64::__m128;
-use std::collections::HashMap;
-use tracing::info;
+use sqlx::{Pool, Postgres, Row};
 use uuid::Uuid;
 
 struct SeedFile<'a>(&'a [u8]);
@@ -242,5 +236,43 @@ impl DbWrapper {
 
     pub fn db(&self) -> Pool<Postgres> {
         self.db.clone()
+    }
+
+    pub async fn user_seeds(self, creator: &Uuid) -> anyhow::Result<Vec<GetSeedResponse>> {
+        let result = sqlx::query("
+                SELECT id, creation, seed_name, password, server_password, release_mode, collect_mode, remaining_mode, hint_cost, location_check_points, disable_item_cheat, generator_version_major, generator_version_minor, generator_version_build, COUNT(*) AS player_count
+                FROM seeds.seeds NATURAL JOIN seeds.players
+                WHERE seeds.creator = $1
+                GROUP BY seeds.id")
+            .bind(creator)
+            .fetch_all(&self.db)
+            .await?;
+
+        result
+            .iter()
+            .map(|row| {
+                Ok(GetSeedResponse {
+                    seed: row.try_get::<Uuid, _>("id")?.to_string(),
+                    creation_time: row.try_get("creation")?,
+                    seed_name: row.try_get("seed_name")?,
+                    password: row.try_get::<Option<String>, _>("password")?.is_some(),
+                    server_password: row
+                        .try_get::<Option<String>, _>("server_password")?
+                        .is_some(),
+                    release_mode: row.try_get("release_mode")?,
+                    collect_mode: row.try_get("collect_mode")?,
+                    remaining_mode: row.try_get("remaining_mode")?,
+                    hint_cost: row.try_get("hint_cost")?,
+                    location_check_points: row.try_get("location_check_points")?,
+                    disable_item_cheat: row.try_get("disable_item_cheat")?,
+                    generator_version: (
+                        row.try_get("generator_version_major")?,
+                        row.try_get("generator_version_minor")?,
+                        row.try_get("generator_version_build")?,
+                    ),
+                    player_count: row.try_get("player_count")?,
+                })
+            })
+            .collect()
     }
 }

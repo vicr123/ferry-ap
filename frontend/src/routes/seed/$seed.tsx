@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { gqlClient } from '#/graphql/client.ts'
 import { GetSeedDocument } from '#/graphql/generated/graphql.ts'
+import { Heading } from '#/components/Heading.tsx'
 
 export const Route = createFileRoute('/seed/$seed')({
   component: RouteComponent,
@@ -16,5 +17,11 @@ export const Route = createFileRoute('/seed/$seed')({
 
 function RouteComponent() {
   const seedInformation = Route.useLoaderData()
-  return <div>Response: {JSON.stringify(seedInformation, null, 4)}</div>
+  const { seed } = Route.useParams()
+  return (
+    <div>
+      <Heading title={`Seed ${seed}`} backLink={'/seed'} />
+      Response: {JSON.stringify(seedInformation, null, 4)}
+    </div>
+  )
 }
