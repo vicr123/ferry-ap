@@ -1,0 +1,17 @@
+.checkList {
+    background-color: var(--secondary-background-color);
+    height: 600px;
+    overflow-y: auto;
+
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 4px;
+}
+
+.checkItem {
+    display: grid;
+    align-items: center;
+    grid-template-columns: max-content 1fr;
+    gap: 4px;
+}

@@ -12,6 +12,8 @@ query GetRoom($room: String!) {
             game {
                 name
             }
+            checkedLocations
+            missingLocations
         }
         games {
             name

@@ -245,8 +245,26 @@ impl RoomWrapper {
             .collect()
     }
 
+    pub async fn all_locations(self) -> anyhow::Result<Vec<LocationsResult>> {
+        let result = sqlx::query("SELECT sender_number, sender_location, receiver_number, receiver_item, time FROM rooms.locations WHERE room_id = $1")
+            .bind(&self.id)
+            .fetch_all(&self.db)
+            .await?;
+
+        result
+            .iter()
+            .map(|row| {
+                Ok(LocationsResult {
+                    sender_number: row.try_get("sender_number")?,
+                    sender_location: row.try_get("sender_location")?,
+                    checked_at: row.try_get("time")?,
+                })
+            })
+            .collect()
+    }
+
     pub async fn locations(self, slot: i64) -> anyhow::Result<Vec<LocationsResult>> {
-        let result = sqlx::query("SELECT sender_location, receiver_number, receiver_item, time FROM rooms.locations WHERE room_id = $1 AND sender_number = $2")
+        let result = sqlx::query("SELECT sender_number, sender_location, receiver_number, receiver_item, time FROM rooms.locations WHERE room_id = $1 AND sender_number = $2")
             .bind(&self.id)
             .bind(slot)
             .fetch_all(&self.db)
@@ -256,6 +274,7 @@ impl RoomWrapper {
             .iter()
             .map(|row| {
                 Ok(LocationsResult {
+                    sender_number: row.try_get("sender_number")?,
                     sender_location: row.try_get("sender_location")?,
                     checked_at: row.try_get("time")?,
                 })
@@ -353,6 +372,7 @@ pub struct CheckResult {
 }
 
 pub struct LocationsResult {
+    pub sender_number: i64,
     pub sender_location: i64,
     pub checked_at: Option<chrono::DateTime<Utc>>,
 }

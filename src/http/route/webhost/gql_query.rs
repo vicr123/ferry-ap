@@ -1,14 +1,14 @@
 use crate::http::route::RouterState;
-use crate::http::route::webhost::{auth, JwtClaims, WebhostAuthData};
+use crate::http::route::webhost::{JwtClaims, WebhostAuthData, auth};
+use crate::jwt_manager::JwtManager;
 use async_graphql::{Context, Error, ErrorExtensions, Object, SimpleObject};
 use axum::http::StatusCode;
 use clap::builder::Str;
-use jwt_simple::claims::Claims;
-use jwt_simple::prelude::{Duration, JWTClaims};
 use ferry_ap::util::check_password;
 use ferry_ap::word_list::{from_words, to_words};
+use jwt_simple::claims::Claims;
+use jwt_simple::prelude::{Duration, JWTClaims};
 use uuid::Uuid;
-use crate::jwt_manager::JwtManager;
 
 pub struct WebhostQuery;
 
@@ -40,7 +40,10 @@ pub struct Room {
 #[derive(SimpleObject, Clone)]
 pub struct Player {
     name: String,
+    number: i64,
     game: Game,
+    checked_locations: Vec<i64>,
+    missing_locations: Vec<i64>,
 }
 
 pub enum RoomAdministrationTokenError {
@@ -123,6 +126,14 @@ impl WebhostQuery {
         let need_players = lookahead.field("players").exists();
         let need_games =
             lookahead.field("games").exists() || lookahead.field("players").field("games").exists();
+        let need_locations = lookahead
+            .field("players")
+            .field("checkedLocations")
+            .exists()
+            || lookahead
+                .field("players")
+                .field("missingLocations")
+                .exists();
 
         let connection_url = config
             .hosts
@@ -147,17 +158,50 @@ impl WebhostQuery {
             Vec::new()
         };
 
+        let locations = if need_locations {
+            db_room.clone().all_locations().await?
+        } else {
+            Vec::new()
+        };
+
         let players = if need_players {
             let players = db_room.room_players().await?;
             players
                 .iter()
-                .map(|player| Player {
-                    name: player.name.clone(),
-                    game: games
+                .map(|player| {
+                    let all_locations = locations
                         .iter()
-                        .find(|g| g.name == player.game)
-                        .unwrap()
-                        .clone(),
+                        .filter(|l| l.sender_number == player.number)
+                        .collect::<Vec<_>>();
+                    Player {
+                        name: player.name.clone(),
+                        number: player.number,
+                        game: games
+                            .iter()
+                            .find(|g| g.name == player.game)
+                            .unwrap()
+                            .clone(),
+                        missing_locations: all_locations
+                            .iter()
+                            .filter_map(|l| {
+                                if l.checked_at.is_none() {
+                                    Some(l.sender_location)
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect(),
+                        checked_locations: all_locations
+                            .iter()
+                            .filter_map(|l| {
+                                if l.checked_at.is_some() {
+                                    Some(l.sender_location)
+                                } else {
+                                    None
+                                }
+                            })
+                            .collect(),
+                    }
                 })
                 .collect()
         } else {
@@ -205,9 +249,7 @@ impl WebhostQuery {
             }
         }
 
-        let claims = Claims::with_custom_claims(JwtClaims {
-            room_id
-        }, Duration::from_hours(1));
+        let claims = Claims::with_custom_claims(JwtClaims { room_id }, Duration::from_hours(1));
         Ok(jwt.sign(claims)?)
     }
 }

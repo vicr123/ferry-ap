@@ -13,6 +13,7 @@ import {
   ChangeRoomPasswordDocument,
   type ChangeRoomPasswordMutationVariables,
   GetRoomDocument,
+  type GetRoomQuery,
 } from '#/graphql/generated/graphql.ts'
 import {
   Dialog,
@@ -20,8 +21,11 @@ import {
   DialogContent,
   DialogTitle,
 } from '#/components/Dialog.tsx'
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { FormField } from '#/components/FormField.tsx'
+import type { DataPackage } from '#/datapackage.ts'
+import Styles from './ManagementInterface.module.css'
+import { CheckList } from '#/components/CheckList.tsx'
 
 export function ManagementInterface({
   room,
@@ -82,6 +86,18 @@ export function ManagementInterface({
               {t('ROOM_ADMIN_CHANGE')}
             </Button>
           </ActionCard>
+        </ActionCardList>
+      </Section>
+      <Section>
+        <ActionCardList title={t('ROOM_PLAYERS')}>
+          {getRoom.data.room.players.map((player) => (
+            <PlayerCard
+              player={player}
+              games={getRoom.data.room.games}
+              roomId={room}
+              modificationToken={token}
+            />
+          ))}
         </ActionCardList>
       </Section>
 
@@ -223,6 +239,135 @@ function ChangeAdminPasswordDialog({
         <Button onClick={() => setOpen(false)}>{t('DIALOG_CLOSE')}</Button>
         <Button onClick={doPasswordChange}>
           {t('ROOM_ADMIN_ADMIN_PASSWORD_CHANGE')}
+        </Button>
+      </DialogButtons>
+    </Dialog>
+  )
+}
+
+function PlayerCard({
+  player,
+  games,
+  roomId,
+  modificationToken,
+}: {
+  player: GetRoomQuery['room']['players'][number]
+  games: GetRoomQuery['room']['games']
+  roomId: string
+  modificationToken: string
+}) {
+  const { t } = useTranslation()
+
+  const [sendLocationDialogOpen, setSendLocationDialogOpen] = useState(false)
+
+  const datapackage: DataPackage | undefined = JSON.parse(
+    games.find((game) => game.name === player.game.name)?.datapackage ??
+      'undefined',
+  )
+
+  return (
+    <>
+      <ActionCard title={player.name} subtitle={player.game.name}>
+        {datapackage ? (
+          <>
+            <Button onClick={() => setSendLocationDialogOpen(true)}>
+              {t('ROOM_ADMIN_SEND_LOCATION')}
+            </Button>
+            <Button onClick={() => void 0}>
+              {t('ROOM_ADMIN_RELEASE_COLLECT')}
+            </Button>
+            <Button onClick={() => void 0}>{t('ROOM_ADMIN_SEND_ITEM')}</Button>
+          </>
+        ) : (
+          t('ROOM_ADMIN_DATAPACKAGE_NOT_FOUND')
+        )}
+      </ActionCard>
+      {datapackage && (
+        <>
+          <SendLocationDialog
+            open={sendLocationDialogOpen}
+            setOpen={setSendLocationDialogOpen}
+            roomId={roomId}
+            modificationToken={modificationToken}
+            player={player}
+            datapackage={datapackage}
+          />
+        </>
+      )}
+    </>
+  )
+}
+
+function SendLocationDialog({
+  open,
+  setOpen,
+  roomId,
+  modificationToken,
+  player,
+  datapackage,
+}: {
+  open: boolean
+  setOpen: (open: boolean) => void
+  roomId: string
+  modificationToken: string
+  player: GetRoomQuery['room']['players'][number]
+  datapackage: DataPackage
+}) {
+  const [selectedToSend, setSelectedToSend] = useState<number[]>([])
+  const { t } = useTranslation()
+
+  const queryClient = useQueryClient()
+  const changeRoomPassword = useMutation({
+    mutationFn: async (vars: ChangeRoomPasswordMutationVariables) => {
+      return await gqlClient.request(ChangeRoomPasswordDocument, vars)
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['room', roomId] })
+    },
+  })
+
+  const doPasswordChange = useCallback(async () => {
+    setOpen(false)
+  }, [selectedToSend])
+
+  useEffect(() => {
+    if (open) {
+      setSelectedToSend([])
+    }
+  }, [open])
+
+  const allLocations = useMemo(() => {
+    const ids = [...player.checkedLocations, ...player.missingLocations]
+    return Object.entries(datapackage.location_name_to_id).filter(([_, id]) =>
+      ids.includes(id),
+    )
+  }, [player, datapackage])
+
+  return (
+    <Dialog open={open} setOpen={setOpen}>
+      <DialogTitle>
+        {t('ROOM_ADMIN_SEND_LOCATION_TITLE', { player: player.name })}
+      </DialogTitle>
+      <DialogContent>
+        <span>
+          {t('ROOM_ADMIN_SEND_LOCATIONS_DESCRIPTION', { player: player.name })}
+        </span>
+        <FormField label={t('ROOM_ADMIN_SEND_LOCATIONS_FIELD')}>
+          <CheckList
+            items={allLocations.map(([name, id]) => ({
+              id,
+              text: name,
+              disabled: player.checkedLocations.includes(id),
+            }))}
+            selectedItems={selectedToSend}
+            setSelectedItems={setSelectedToSend}
+          />
+        </FormField>
+      </DialogContent>
+      <DialogButtons>
+        <Button onClick={() => setOpen(false)}>{t('DIALOG_CLOSE')}</Button>
+        <Button onClick={doPasswordChange}>
+          {t('ROOM_ADMIN_SEND_LOCATIONS')}
         </Button>
       </DialogButtons>
     </Dialog>
