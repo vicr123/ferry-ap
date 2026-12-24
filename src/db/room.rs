@@ -1,9 +1,9 @@
 use crate::db::DbWrapper;
 use crate::multiworld_parsing::{ReleaseCollectMode, RemainingMode};
+use chrono::Utc;
 use serde_json::Value;
 use sqlx::{Pool, Postgres, Row};
 use std::collections::HashMap;
-use chrono::Utc;
 use uuid::Uuid;
 
 #[derive(Clone)]
@@ -18,12 +18,17 @@ impl RoomWrapper {
     }
 
     pub async fn get_room(self) -> anyhow::Result<GetRoomResponse> {
-        let row = sqlx::query("SELECT seeds.id AS seed, seed_name, rooms.password, rooms.server_password, rooms.release_mode, rooms.collect_mode, rooms.remaining_mode, rooms.hint_cost, rooms.location_check_points, rooms.disable_item_cheat, generator_version_major, generator_version_minor, generator_version_build FROM rooms.rooms JOIN seeds.seeds on seeds.id = rooms.seed WHERE rooms.id = $1")
+        let row = sqlx::query("SELECT seeds.id AS seed, seed_name, rooms.creator, rooms.password, rooms.server_password, rooms.release_mode, rooms.collect_mode, rooms.remaining_mode, rooms.hint_cost, rooms.location_check_points, rooms.disable_item_cheat, generator_version_major, generator_version_minor, generator_version_build FROM rooms.rooms JOIN seeds.seeds on seeds.id = rooms.seed WHERE rooms.id = $1")
             .bind(&self.id)
             .fetch_one(&self.db)
             .await?;
 
         let seed = row.try_get("seed")?;
+
+        let admins = sqlx::query("SELECT administrator FROM rooms.admins WHERE room = $1")
+            .bind(&self.id)
+            .fetch_all(&self.db)
+            .await?;
 
         let games = DbWrapper::new(self.db.clone())
             .seed(&seed)
@@ -33,6 +38,7 @@ impl RoomWrapper {
         Ok(GetRoomResponse {
             seed,
             seed_name: row.try_get("seed_name")?,
+            creator: row.try_get("creator")?,
             password: row.try_get("password")?,
             server_password: row.try_get("server_password")?,
             release_mode: row.try_get("release_mode")?,
@@ -47,6 +53,10 @@ impl RoomWrapper {
                 row.try_get("generator_version_build")?,
             ),
 
+            admins: admins
+                .into_iter()
+                .map(|row| row.try_get("administrator"))
+                .collect::<Result<Vec<_>, _>>()?,
             games,
         })
     }
@@ -87,17 +97,14 @@ impl RoomWrapper {
             .collect()
     }
 
-    pub async fn room_read_datastorage(
-        self,
-        key: &str,
-    ) -> anyhow::Result<ReadDatastorage> {
+    pub async fn room_read_datastorage(self, key: &str) -> anyhow::Result<ReadDatastorage> {
         match sqlx::query(
             "SELECT value, last_editor FROM rooms.datastorage WHERE room = $1 AND key = $2",
         )
-            .bind(self.id)
-            .bind(key)
-            .fetch_one(&self.db)
-            .await
+        .bind(self.id)
+        .bind(key)
+        .fetch_one(&self.db)
+        .await
         {
             Ok(result) => Ok(ReadDatastorage {
                 value: serde_json::from_slice(result.try_get("value")?)?,
@@ -130,10 +137,10 @@ impl RoomWrapper {
         let original_value = match sqlx::query(
             "SELECT * FROM rooms.datastorage WHERE room = $1 AND key = $2 FOR UPDATE",
         )
-            .bind(&self.id)
-            .bind(key)
-            .fetch_one(&mut *transaction)
-            .await
+        .bind(&self.id)
+        .bind(key)
+        .fetch_one(&mut *transaction)
+        .await
         {
             Ok(result) => serde_json::from_slice(result.try_get("value")?)?,
             Err(sqlx::Error::RowNotFound) => Value::Null,
@@ -198,7 +205,10 @@ impl RoomWrapper {
             .await?;
 
         let sender_numbers: Vec<i64> = result.iter().map(|row| row.get("sender_number")).collect();
-        let sender_locations: Vec<i64> = result.iter().map(|row| row.get("sender_location")).collect();
+        let sender_locations: Vec<i64> = result
+            .iter()
+            .map(|row| row.get("sender_location"))
+            .collect();
 
         let result = sqlx::query("
             SELECT player_inventory.index, locations.sender_number, locations.sender_location, locations.receiver_number, locations.receiver_item, locations.item_flags
@@ -241,14 +251,16 @@ impl RoomWrapper {
             .fetch_all(&self.db)
             .await?;
 
-        result.iter().map(|row| {
-            Ok(LocationsResult {
-                sender_location: row.try_get("sender_location")?,
-                checked_at: row.try_get("time")?,
+        result
+            .iter()
+            .map(|row| {
+                Ok(LocationsResult {
+                    sender_location: row.try_get("sender_location")?,
+                    checked_at: row.try_get("time")?,
+                })
             })
-        }).collect()
+            .collect()
     }
-
 
     pub async fn inventory(self, slot: i64) -> anyhow::Result<Vec<CheckResult>> {
         let result = sqlx::query("SELECT player_inventory.index, player_inventory.sender_number, player_inventory.sender_location, player_inventory.player_number, player_inventory.item, player_inventory.item_flags FROM rooms.player_inventory WHERE player_inventory.room = $1 AND player_inventory.player_number = $2")
@@ -257,22 +269,26 @@ impl RoomWrapper {
             .fetch_all(&self.db)
             .await?;
 
-        result.iter().map(|row| {
-            Ok(CheckResult {
-                index: row.try_get("index")?,
-                sender_number: row.try_get("sender_number")?,
-                sender_location: row.try_get("sender_location")?,
-                receiver_number: row.try_get("player_number")?,
-                receiver_item: row.try_get("item")?,
-                item_flags: row.try_get("item_flags")?,
+        result
+            .iter()
+            .map(|row| {
+                Ok(CheckResult {
+                    index: row.try_get("index")?,
+                    sender_number: row.try_get("sender_number")?,
+                    sender_location: row.try_get("sender_location")?,
+                    receiver_number: row.try_get("player_number")?,
+                    receiver_item: row.try_get("item")?,
+                    item_flags: row.try_get("item_flags")?,
+                })
             })
-        }).collect()
+            .collect()
     }
 }
 
 pub struct GetRoomResponse {
     pub seed: Uuid,
     pub seed_name: String,
+    pub creator: Uuid,
     pub password: Option<String>,
     pub server_password: Option<String>,
     pub release_mode: ReleaseCollectMode,
@@ -283,6 +299,7 @@ pub struct GetRoomResponse {
     pub disable_item_cheat: bool,
     pub generator_version: (i64, i64, i64),
 
+    pub admins: Vec<Uuid>,
     pub games: HashMap<String, String>,
 }
 

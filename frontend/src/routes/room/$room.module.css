@@ -1,0 +1,30 @@
+.playerList {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.player {
+    padding: 8px;
+    background-color: var(--secondary-background-color);
+
+    display: grid;
+    grid-template-areas: "name buttons" "game buttons";
+    grid-template-columns: 1fr max-content;
+    gap: 2px;
+}
+
+.name {
+    grid-area: name;
+}
+
+.game {
+    grid-area: game;
+    font-size: 10pt;
+}
+
+.buttons {
+    grid-area: buttons;
+    display: flex;
+    gap: 4px;
+}

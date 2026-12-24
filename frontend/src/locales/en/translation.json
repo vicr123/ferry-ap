@@ -6,5 +6,9 @@
   "SIDEBAR_UPLOAD_NEW_SEED": "Upload New Seed",
   "SIDEBAR_SEEDS": "Seeds",
   "SEEDS_TITLE": "Seeds",
-  "SEEDS_DESCRIPTION": "Here are the seeds you have uploaded."
+  "SEEDS_DESCRIPTION": "Here are the seeds you have uploaded.",
+  "SEED_TITLE": "Seed {{seed}}",
+  "ROOM_TITLE": "Room {{room}}",
+  "ROOM_PLAYER_CONNECT": "Connect with Archipelago Client",
+  "ROOM_PLAYER_GO_TO_SEED": "View Seed"
 }

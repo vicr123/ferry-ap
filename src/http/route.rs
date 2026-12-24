@@ -26,7 +26,7 @@ pub struct RouterState {
 pub fn setup_routes(config: &crate::config::Config) -> Router<RouterState> {
     let hosts = config.hosts.clone();
 
-    let webhost_routes = create_webhost_router();
+    let webhost_routes = create_webhost_router(config);
     let ws_routes = create_room_router();
 
     Router::new().fallback(any(

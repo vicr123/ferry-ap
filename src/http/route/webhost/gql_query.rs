@@ -23,6 +23,11 @@ pub struct Game {
 #[derive(SimpleObject, Clone)]
 pub struct Room {
     id: String,
+    seed: String,
+    connection_url: String,
+    is_creator: bool,
+    is_admin: bool,
+    has_admin_password: bool,
     players: Vec<Player>,
     games: Vec<Game>,
 }
@@ -39,7 +44,7 @@ impl WebhostQuery {
         let state = ctx.data::<RouterState>()?;
         let auth = ctx.data::<WebhostAuthData>()?;
         let seeds = state.db.clone().user_seeds(&auth.session_id).await?;
-        
+
         Ok(seeds.iter().map(|seed| Seed {
             id: seed.seed.clone(),
             games: Vec::new(),
@@ -77,12 +82,16 @@ impl WebhostQuery {
 
     async fn room(&self, ctx: &Context<'_>, room: String) -> async_graphql::Result<Room> {
         let state = ctx.data::<RouterState>()?;
+        let auth = ctx.data::<WebhostAuthData>()?;
+        let config = ctx.data::<crate::config::Config>()?;
         let room_id = from_words(&room)?;
 
         let lookahead = ctx.look_ahead();
         let need_players = lookahead.field("players").exists();
         let need_games =
             lookahead.field("games").exists() || lookahead.field("players").field("games").exists();
+
+        let connection_url = config.hosts.rooms.first().map(|r| r.replace("{room}", &room)).unwrap_or_else(|| room.clone());
 
         let db_room = state.db.room(&room_id);
         let room = db_room.clone().get_room().await?;
@@ -117,8 +126,14 @@ impl WebhostQuery {
             Vec::new()
         };
 
+
         Ok(Room {
             id: to_words(&room_id),
+            seed: room.seed.to_string(),
+            connection_url,
+            is_creator: room.creator == auth.session_id,
+            is_admin: room.admins.contains(&auth.session_id),
+            has_admin_password: room.server_password.is_some(),
             players,
             games,
         })

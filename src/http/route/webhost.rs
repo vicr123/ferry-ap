@@ -40,7 +40,7 @@ pub struct WebhostAuthData {
     session_id: Uuid,
 }
 
-pub fn create_webhost_router() -> Router<RouterState> {
+pub fn create_webhost_router(config: &crate::config::Config) -> Router<RouterState> {
     let gql_schema = Schema::build(WebhostQuery, WebhostMutation, EmptySubscription).finish();
 
     let frontend_assets = ServeEmbed::<FrontendAssets>::with_parameters(
@@ -57,6 +57,7 @@ pub fn create_webhost_router() -> Router<RouterState> {
         .add(create_room_from_seed())
         .fallback_service(frontend_assets)
         .layer(middleware::from_fn(auth))
+        .layer(Extension(config.clone()))
         .layer(Extension(SchemaExtensionData { schema: gql_schema }))
         .layer(
             CorsLayer::new()
@@ -74,11 +75,12 @@ async fn graphql_handler(
     state: State<RouterState>,
     schema: Extension<SchemaExtensionData>,
     webhost_auth: Extension<WebhostAuthData>,
+    config: Extension<crate::config::Config>,
     req: GraphQLRequest,
 ) -> GraphQLResponse {
     schema
         .schema
-        .execute(req.into_inner().data(state.0).data(webhost_auth.0))
+        .execute(req.into_inner().data(state.0).data(webhost_auth.0).data(config.0))
         .await
         .into()
 }

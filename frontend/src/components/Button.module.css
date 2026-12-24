@@ -3,4 +3,9 @@
     border: 1px solid var(--background-color);
     color: var(--foreground-color);
     cursor: pointer;
+    padding: 4px;
+
+    font-family: var(--font-family);
+    font-size: 12pt;
+    text-decoration: none;
 }

@@ -1,0 +1,20 @@
+query GetRoom($room: String!) {
+    room(room: $room) {
+        id
+        seed
+        connectionUrl
+        isAdmin
+        isCreator
+        hasAdminPassword
+        players {
+            name
+            game {
+                name
+            }
+        }
+        games {
+            name
+            datapackage
+        }
+    }
+}

@@ -1,0 +1,5 @@
+mutation SpawnRoom($seed: String!) {
+    spawnRoom(seed: $seed) {
+        roomId
+    }
+}
