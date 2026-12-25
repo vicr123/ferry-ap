@@ -8,6 +8,7 @@ query GetRoom($room: String!) {
         hasPassword
         hasAdminPassword
         players {
+            number
             name
             game {
                 name

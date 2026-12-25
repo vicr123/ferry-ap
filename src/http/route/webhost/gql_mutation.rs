@@ -1,13 +1,13 @@
 use crate::http::route::RouterState;
 use crate::http::route::webhost::gql_query::Room;
 use crate::http::route::webhost::{JwtClaims, WebhostAuthData};
+use crate::jwt_manager::JwtManager;
 use async_graphql::{Context, Enum, Object, SimpleObject, Upload};
 use ferry_ap::db;
 use ferry_ap::db::create_seed;
 use ferry_ap::word_list::{from_words, to_words};
 use std::io::Read;
 use uuid::Uuid;
-use crate::jwt_manager::JwtManager;
 
 pub struct WebhostMutation;
 
@@ -24,7 +24,7 @@ pub struct SpawnRoomResponse {
 #[derive(Enum, Copy, Clone, Eq, PartialEq)]
 pub enum RoomPassword {
     Password,
-    AdminPassword
+    AdminPassword,
 }
 
 #[derive(SimpleObject)]
@@ -34,9 +34,7 @@ pub struct OperationResult {
 
 impl OperationResult {
     pub fn success() -> Self {
-        OperationResult {
-            ok: true,
-        }
+        OperationResult { ok: true }
     }
 }
 
@@ -77,27 +75,68 @@ impl WebhostMutation {
         })
     }
 
-    async fn change_room_password(&self, ctx: &Context<'_>, room_id: String, password_type: RoomPassword, password: Option<String>, modification_token: String) -> async_graphql::Result<OperationResult> {
+    async fn change_room_password(
+        &self,
+        ctx: &Context<'_>,
+        room_id: String,
+        password_type: RoomPassword,
+        password: Option<String>,
+        modification_token: String,
+    ) -> async_graphql::Result<OperationResult> {
         let state = ctx.data::<RouterState>()?;
-        let jwt = ctx.data::<JwtManager>()?;
         let room_id = from_words(&room_id)?;
 
-        let jwt_claims = jwt.verify::<JwtClaims>(&modification_token)?;
-        if jwt_claims.custom.room_id != room_id {
-            return Err(async_graphql::Error::new("Invalid modification token"));
-        }
+        verify_modification_token(ctx, &room_id, &modification_token)?;
 
-        let room_db =
-            state.db.room(&room_id);
+        let room_db = state.db.room(&room_id);
         match password_type {
             RoomPassword::Password => {
-                room_db.update_room_password(password.as_ref().map(|s| s.as_str())).await?;
+                room_db
+                    .update_room_password(password.as_ref().map(|s| s.as_str()))
+                    .await?;
             }
             RoomPassword::AdminPassword => {
-                room_db.update_room_admin_password(password.as_ref().map(|s| s.as_str())).await?;
+                room_db
+                    .update_room_admin_password(password.as_ref().map(|s| s.as_str()))
+                    .await?;
             }
         }
 
         Ok(OperationResult::success())
+    }
+
+    async fn check_locations(
+        &self,
+        ctx: &Context<'_>,
+        room_id: String,
+        player: i64,
+        locations: Vec<i64>,
+        modification_token: String,
+    ) -> async_graphql::Result<OperationResult> {
+        let state = ctx.data::<RouterState>()?;
+        let room_id = from_words(&room_id)?;
+
+        verify_modification_token(ctx, &room_id, &modification_token)?;
+
+        let room_controller = state.create_room_controller(&room_id).await;
+        room_controller.check_locations(player, &locations).await?;
+
+        Ok(OperationResult::success())
+    }
+}
+
+fn verify_modification_token(
+    ctx: &Context,
+    room_id: &[u8],
+    modification_token: &str,
+) -> async_graphql::Result<()> {
+    let state = ctx.data::<RouterState>()?;
+    let jwt = ctx.data::<JwtManager>()?;
+
+    let jwt_claims = jwt.verify::<JwtClaims>(&modification_token)?;
+    if jwt_claims.custom.room_id != room_id {
+        Err(async_graphql::Error::new("Invalid modification token"))
+    } else {
+        Ok(())
     }
 }

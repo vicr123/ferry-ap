@@ -16,11 +16,18 @@ use regex::Regex;
 use tower::ServiceExt;
 use ferry_ap::db::DbWrapper;
 use crate::room_broker::RoomBroker;
+use crate::room_controller::RoomController;
 
 #[derive(Clone)]
 pub struct RouterState {
     pub db: DbWrapper,
     pub room_broker: Arc<RoomBroker>,
+}
+
+impl RouterState {
+    pub async fn create_room_controller(&self, room_id: &[u8]) -> RoomController {
+        self.room_broker.create_room_controller(self.db.clone(), room_id).await
+    }
 }
 
 pub fn setup_routes(config: &crate::config::Config) -> Router<RouterState> {

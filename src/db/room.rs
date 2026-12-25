@@ -191,7 +191,7 @@ impl RoomWrapper {
     pub async fn check_locations(
         self,
         slot: i64,
-        locations: Vec<i64>,
+        locations: &[i64],
     ) -> anyhow::Result<Vec<CheckResult>> {
         let result = sqlx::query("
         INSERT INTO rooms.location_checks(room, seed, sender_number, sender_location, time)

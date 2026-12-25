@@ -1,5 +1,6 @@
 use crate::http::route::RouterState;
 use crate::room_broker::{BrokerMessage, RoomBroker};
+use crate::room_controller::RoomController;
 use axum::Router;
 use axum::extract::ws::{Message, WebSocket};
 use axum::extract::{State, WebSocketUpgrade};
@@ -8,7 +9,9 @@ use axum::response::IntoResponse;
 use axum::routing::get;
 use bigdecimal::num_traits::real::Real;
 use bigdecimal::{BigDecimal, RoundingMode, ToPrimitive};
-use ferry_ap::ap_network::client_server::{ClientServerPacket, DataStorageOperation, DataStorageOperationOpcode};
+use ferry_ap::ap_network::client_server::{
+    ClientServerPacket, DataStorageOperation, DataStorageOperationOpcode,
+};
 use ferry_ap::ap_network::server_client::{
     ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket,
     DataPackagePacketData, LocationInfoPacket, NetworkItem, NetworkPlayer, NetworkSlot,
@@ -17,6 +20,8 @@ use ferry_ap::ap_network::server_client::{
 };
 use ferry_ap::ap_network::{BounceOperator, NetworkVersion, Permissions};
 use ferry_ap::db;
+use ferry_ap::db::DbWrapper;
+use ferry_ap::db::room::RoomWrapper;
 use ferry_ap::multiworld_parsing::SlotType;
 use ferry_ap::util::check_password;
 use ferry_ap::word_list::from_words;
@@ -33,8 +38,6 @@ use tokio::sync::RwLock;
 use tokio::sync::broadcast::Sender;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
-use ferry_ap::db::DbWrapper;
-use ferry_ap::db::room::RoomWrapper;
 
 #[derive(Clone)]
 pub struct WsRouteState {
@@ -141,26 +144,27 @@ pub async fn ws_handler(
     let room_id = from_words(&state.room).map_err(|_| StatusCode::NOT_FOUND)?;
 
     let db_room = state.router.db.room(&room_id);
-    let room_players = db_room.clone().room_players()
-        .await
-        .map_err(|e| {
-            error!("Tried to get room players for room {}: {e:?}", state.room);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    let room_players = db_room.clone().room_players().await.map_err(|e| {
+        error!("Tried to get room players for room {}: {e:?}", state.room);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
     if room_players.is_empty() {
         return Err(StatusCode::NOT_FOUND);
     }
 
-    let room = db_room.clone().get_room()
-        .await
-        .map_err(|e| {
-            error!("Tried to get room for room {}: {e:?}", state.room);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    let room = db_room.clone().get_room().await.map_err(|e| {
+        error!("Tried to get room for room {}: {e:?}", state.room);
+        StatusCode::INTERNAL_SERVER_ERROR
+    })?;
 
     let cancellation_token = CancellationToken::new();
 
-    let (tx, mut rx) = state.router.room_broker.tx_rx_room(&room_id).await;
+    let mut rx = state.router.room_broker.rx_room(&room_id).await;
+    let room_controller = state
+        .router
+        .room_broker
+        .create_room_controller(state.router.db.clone(), &room_id)
+        .await;
     Ok(ws.on_upgrade(async move |socket| {
         let (ws_tx, ws_rx) = socket.split();
         let ws_tx = ArchipelagoOutgoingWs::new(ws_tx);
@@ -251,21 +255,47 @@ pub async fn ws_handler(
                             }
                         }
                         BrokerMessage::Bounce { bounce_packet } => {
-                            if let WsState::Authenticated { team_number, slot_number, game, tags, .. } = &*state {
-                                let team_matching = bounce_packet.teams.as_ref().is_none_or(|teams| teams.contains(&team_number));
-                                let slot_matching = bounce_packet.slots.as_ref().is_none_or(|slots| slots.contains(&slot_number));
-                                let game_matching = bounce_packet.games.as_ref().is_none_or(|games| games.contains(&game));
-                                let tag_matching = bounce_packet.tags.as_ref().is_none_or(|tags| tags.iter().any(|tag| tags.contains(tag)));
+                            if let WsState::Authenticated {
+                                team_number,
+                                slot_number,
+                                game,
+                                tags,
+                                ..
+                            } = &*state
+                            {
+                                let team_matching = bounce_packet
+                                    .teams
+                                    .as_ref()
+                                    .is_none_or(|teams| teams.contains(&team_number));
+                                let slot_matching = bounce_packet
+                                    .slots
+                                    .as_ref()
+                                    .is_none_or(|slots| slots.contains(&slot_number));
+                                let game_matching = bounce_packet
+                                    .games
+                                    .as_ref()
+                                    .is_none_or(|games| games.contains(&game));
+                                let tag_matching = bounce_packet
+                                    .tags
+                                    .as_ref()
+                                    .is_none_or(|tags| tags.iter().any(|tag| tags.contains(tag)));
 
                                 let bounce = match bounce_packet.operator {
                                     BounceOperator::Or => {
-                                        team_matching || slot_matching || game_matching || tag_matching
+                                        team_matching
+                                            || slot_matching
+                                            || game_matching
+                                            || tag_matching
                                     }
                                     BounceOperator::And => {
-                                        team_matching && slot_matching && game_matching && tag_matching
+                                        team_matching
+                                            && slot_matching
+                                            && game_matching
+                                            && tag_matching
                                     }
                                     BounceOperator::Legacy => {
-                                        team_matching && (game_matching || slot_matching || tag_matching)
+                                        team_matching
+                                            && (game_matching || slot_matching || tag_matching)
                                     }
                                 };
 
@@ -281,7 +311,6 @@ pub async fn ws_handler(
 
         tokio::spawn({
             let cancellation_token = cancellation_token.clone();
-            let db = state.router.db.clone();
             let ws_tx = ws_tx.clone();
             let state = room_state.clone();
             async move {
@@ -293,8 +322,7 @@ pub async fn ws_handler(
                     if let Err(e) = process_packet(
                         message,
                         &room_id,
-                        db.clone(),
-                        tx.clone(),
+                        room_controller.clone(),
                         &state,
                         ws_tx.clone(),
                     )
@@ -314,12 +342,11 @@ pub async fn ws_handler(
 async fn process_packet(
     packet: ClientServerPacket,
     room_id: &[u8],
-    db: DbWrapper,
-    tx_room: Sender<BrokerMessage>,
+    controller: RoomController,
     state: &Arc<RwLock<WsState>>,
     tx: ArchipelagoOutgoingWs,
 ) -> anyhow::Result<()> {
-    let db_room = db.room(&room_id);
+    let db_room = controller.db().room(&room_id);
     let mut state = state.write().await;
     match packet {
         ClientServerPacket::Connect(connect_packet) => {
@@ -500,24 +527,25 @@ async fn process_packet(
             if let WsState::Authenticated { slot_number, .. } = *state {
                 let mut old_value = Value::Null;
                 let mut new_value = Value::Null;
-                db_room.room_write_datastorage(
-                    &set_packet.key,
-                    set_packet.default.clone(),
-                    |mut value| {
-                        old_value = value.clone();
-                        for operation in set_packet.operations {
-                            value = mutate_datastorage_value(
-                                value,
-                                operation,
-                                set_packet.default.clone(),
-                            )?;
-                        }
-                        new_value = value.clone();
-                        Ok(value)
-                    },
-                    slot_number,
-                )
-                .await?;
+                db_room
+                    .room_write_datastorage(
+                        &set_packet.key,
+                        set_packet.default.clone(),
+                        |mut value| {
+                            old_value = value.clone();
+                            for operation in set_packet.operations {
+                                value = mutate_datastorage_value(
+                                    value,
+                                    operation,
+                                    set_packet.default.clone(),
+                                )?;
+                            }
+                            new_value = value.clone();
+                            Ok(value)
+                        },
+                        slot_number,
+                    )
+                    .await?;
 
                 if set_packet.want_reply {
                     tx.send(SetReplyPacket {
@@ -530,7 +558,7 @@ async fn process_packet(
                     .await;
                 }
 
-                let _ = tx_room.send(BrokerMessage::DataStorageChanged {
+                let _ = controller.tx(BrokerMessage::DataStorageChanged {
                     key: set_packet.key,
                     value: new_value,
                     old_value,
@@ -540,11 +568,9 @@ async fn process_packet(
         }
         ClientServerPacket::LocationScouts(location_scouts_packet) => {
             if let WsState::Authenticated { slot_number, .. } = *state {
-                let scouts = db_room.room_location_scouts(
-                    slot_number,
-                    location_scouts_packet.locations,
-                )
-                .await?;
+                let scouts = db_room
+                    .room_location_scouts(slot_number, location_scouts_packet.locations)
+                    .await?;
 
                 tx.send(LocationInfoPacket {
                     locations: scouts
@@ -562,56 +588,46 @@ async fn process_packet(
         }
         ClientServerPacket::LocationChecks(location_checks_packet) => {
             if let WsState::Authenticated { slot_number, .. } = *state {
-                let results = db_room.check_locations(
-                    slot_number,
-                    location_checks_packet.locations,
-                )
-                .await?;
-
-                for result in results {
-                    let _ = tx_room.send(BrokerMessage::ItemReceived {
-                        index: result.index,
-                        sending_player: result.sender_number,
-                        sending_location: result.sender_location,
-                        receiving_player: result.receiver_number,
-                        receiving_item: result.receiver_item,
-                        flags: result.item_flags,
-                    });
-                    let _ = tx_room.send(BrokerMessage::LocationChecked {
-                        sending_player: result.sender_number,
-                        sending_location: result.sender_location,
-                    });
-                }
+                controller
+                    .check_locations(slot_number, &location_checks_packet.locations)
+                    .await?;
             }
         }
         ClientServerPacket::Bounce(bounce_packet) => {
             if let WsState::Authenticated { .. } = *state {
-                let _ = tx_room.send(BrokerMessage::Bounce {
-                    bounce_packet,
-                });
+                controller.bounce(bounce_packet).await;
             }
         }
         ClientServerPacket::CreateHints(create_hints_packet) => {
-            warn!("Received CreateHintsPacket but it is not implemented yet: {:?}", create_hints_packet)
+            warn!(
+                "Received CreateHintsPacket but it is not implemented yet: {:?}",
+                create_hints_packet
+            )
         }
         ClientServerPacket::UpdateHint(update_hint_packet) => {
-            warn!("Received UpdateHintPacket but it is not implemented yet: {:?}", update_hint_packet)
+            warn!(
+                "Received UpdateHintPacket but it is not implemented yet: {:?}",
+                update_hint_packet
+            )
         }
         ClientServerPacket::StatusUpdate(status_update_packet) => {
-            warn!("Received StatusUpdatePacket but it is not implemented yet: {:?}", status_update_packet)
+            warn!(
+                "Received StatusUpdatePacket but it is not implemented yet: {:?}",
+                status_update_packet
+            )
         }
         ClientServerPacket::Say(say_packet) => {
-            warn!("Received SayPacket but it is not implemented yet: {:?}", say_packet)
+            warn!(
+                "Received SayPacket but it is not implemented yet: {:?}",
+                say_packet
+            )
         }
     }
 
     Ok(())
 }
 
-async fn get_datastorage_value(
-    db: RoomWrapper,
-    key: &str,
-) -> anyhow::Result<(Value, i64)> {
+async fn get_datastorage_value(db: RoomWrapper, key: &str) -> anyhow::Result<(Value, i64)> {
     let value;
     if key.starts_with("_read_") {
         let inner_key = &key[6..];

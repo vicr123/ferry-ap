@@ -1,0 +1,5 @@
+mutation CheckLocations($roomId: String!, $modificationToken: String!, $player: Int!, $locations: [Int!]!) {
+    checkLocations(roomId: $roomId, modificationToken: $modificationToken, player: $player, locations: $locations) {
+        ok
+    }
+}

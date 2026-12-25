@@ -5,6 +5,8 @@ use std::sync::Arc;
 use tokio::sync::broadcast::error::SendError;
 use tokio::sync::broadcast::{Receiver, Sender};
 use tokio::sync::{RwLock, broadcast};
+use ferry_ap::db::DbWrapper;
+use crate::room_controller::RoomController;
 
 #[derive(Default)]
 pub struct RoomBroker {
@@ -97,5 +99,10 @@ impl RoomBroker {
             tx.send(message)?;
         }
         Ok(())
+    }
+
+    pub async fn create_room_controller(&self, db: DbWrapper, room_id: &[u8]) -> RoomController {
+        let tx_room = self.tx_room(room_id).await;
+        RoomController::new(room_id, db.clone(), tx_room)
     }
 }

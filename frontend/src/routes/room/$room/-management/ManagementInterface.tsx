@@ -12,6 +12,8 @@ import { gqlClient } from '#/graphql/client.ts'
 import {
   ChangeRoomPasswordDocument,
   type ChangeRoomPasswordMutationVariables,
+  CheckLocationsDocument,
+  type CheckLocationsMutationVariables,
   GetRoomDocument,
   type GetRoomQuery,
 } from '#/graphql/generated/graphql.ts'
@@ -317,16 +319,22 @@ function SendLocationDialog({
   const { t } = useTranslation()
 
   const queryClient = useQueryClient()
-  const changeRoomPassword = useMutation({
-    mutationFn: async (vars: ChangeRoomPasswordMutationVariables) => {
-      return await gqlClient.request(ChangeRoomPasswordDocument, vars)
+  const checkLocations = useMutation({
+    mutationFn: async (vars: CheckLocationsMutationVariables) => {
+      return await gqlClient.request(CheckLocationsDocument, vars)
     },
     onSuccess: async () => {
       await queryClient.invalidateQueries({ queryKey: ['room', roomId] })
     },
   })
 
-  const doPasswordChange = useCallback(async () => {
+  const doCheckLocations = useCallback(async () => {
+    await checkLocations.mutateAsync({
+      roomId,
+      modificationToken,
+      player: player.number,
+      locations: selectedToSend,
+    })
     setOpen(false)
   }, [selectedToSend])
 
@@ -366,7 +374,7 @@ function SendLocationDialog({
       </DialogContent>
       <DialogButtons>
         <Button onClick={() => setOpen(false)}>{t('DIALOG_CLOSE')}</Button>
-        <Button onClick={doPasswordChange}>
+        <Button onClick={doCheckLocations}>
           {t('ROOM_ADMIN_SEND_LOCATIONS')}
         </Button>
       </DialogButtons>

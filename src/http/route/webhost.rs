@@ -39,7 +39,7 @@ struct SchemaExtensionData {
 #[derive(Clone)]
 pub struct WebhostAuthData {
     session_id: Uuid,
-}
+} 
 
 #[derive(Serialize, Deserialize)]
 pub struct JwtClaims {

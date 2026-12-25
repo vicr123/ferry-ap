@@ -209,7 +209,7 @@ CREATE VIEW rooms.locations AS
 
 CREATE VIEW rooms.player_inventory AS
     SELECT
-        ROW_NUMBER() OVER (PARTITION BY subq.player_number ORDER BY time) - 1 AS index,
+        ROW_NUMBER() OVER (PARTITION BY subq.player_number, subq.room ORDER BY time) - 1 AS index,
         subq.*
     FROM
         (
