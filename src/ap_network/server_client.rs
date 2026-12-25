@@ -16,7 +16,10 @@ pub enum ServerClientPacket {
     LocationInfo(LocationInfoPacket),
     ReceivedItems(ReceivedItemsPacket),
     RoomUpdate(RoomUpdatePacket),
-    Bounced(BouncePacket)
+    Bounced(BouncePacket),
+
+    #[serde(rename = "PrintJSON")]
+    PrintJson(PrintJsonPacket),
 }
 
 #[derive(Debug, Serialize)]
@@ -247,7 +250,10 @@ impl From<ReceivedItemsPacket> for ServerClientPacket {
 
 #[derive(Debug, Serialize)]
 pub struct RoomUpdatePacket {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub players: Option<Vec<NetworkPlayer>>,
+    
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub checked_locations: Option<Vec<i64>>
 }
 
@@ -260,5 +266,184 @@ impl From<RoomUpdatePacket> for ServerClientPacket {
 impl From<BouncePacket> for ServerClientPacket {
     fn from(value: BouncePacket) -> Self {
         ServerClientPacket::Bounced(value)
+    }
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(tag = "type", rename_all = "PascalCase")]
+pub enum PrintJsonPacket {
+    ItemSend {
+        data: Vec<JsonMessagePart>,
+        item: NetworkItem,
+        receiving: i64, // Destination player's ID
+    },
+    ItemCheat {
+        data: Vec<JsonMessagePart>,
+        item: NetworkItem,
+        team: i64,
+        receiving: i64, // Destination player's ID
+    },
+    // Hint // TODO
+    Join {
+        data: Vec<JsonMessagePart>,
+        team: i64,
+        slot: i64,
+        tags: Vec<String>
+    },
+    Part {
+        data: Vec<JsonMessagePart>,
+        team: i64,
+        slot: i64,
+    },
+    Chat {
+        data: Vec<JsonMessagePart>,
+        team: i64,
+        slot: i64,
+        message: String
+    },
+    ServerChat {
+        data: Vec<JsonMessagePart>,
+        message: String
+    },
+    Tutorial {
+        data: Vec<JsonMessagePart>,
+    },
+    TagsChanged {
+        data: Vec<JsonMessagePart>,
+        team: i64,
+        slot: i64,
+        tags: Vec<String>
+    },
+    CommandResult {
+        data: Vec<JsonMessagePart>,
+    },
+    AdminCommandResult {
+        data: Vec<JsonMessagePart>,
+    },
+    Goal {
+        data: Vec<JsonMessagePart>,
+        team: i64,
+        slot: i64,
+    },
+    Release {
+        data: Vec<JsonMessagePart>,
+        team: i64,
+        slot: i64,
+    },
+    Collect {
+        data: Vec<JsonMessagePart>,
+        team: i64,
+        slot: i64,
+    },
+    Countdown {
+        data: Vec<JsonMessagePart>,
+        countdown: i64
+    }
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum JsonMessagePart {
+    Text {
+        text: String
+    },
+    PlayerId {
+        text: String
+    },
+    PlayerName {
+        text: String
+    },
+    ItemId {
+        text: String,
+        flags: i64,
+        player: i64,
+    },
+    ItemName {
+        text: String,
+        flags: i64,
+        player: i64
+    },
+    LocationId {
+        text: String,
+        player: i64,
+    },
+    LocationName {
+        text: String,
+        player: i64,
+    },
+    EntranceName {
+        text: String
+    },
+    // HintStatus // TODO
+    Color {
+        text: String,
+        color: JsonMessageColor
+    }
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "snake_case")]
+pub enum JsonMessageColor {
+    Bold,
+    Underline,
+    Black,
+    Red,
+    Green,
+    Yellow,
+    Blue,
+    Magenta,
+    Cyan,
+    White,
+    BlackBg,
+    RedBg,
+    GreenBg,
+    YellowBg,
+    BlueBg,
+    MagentaBg,
+    CyanBg,
+    WhiteBg,
+}
+
+impl JsonMessagePart {
+    pub fn text(text: &str) -> Self {
+        JsonMessagePart::Text { text: text.to_string() }
+    }
+
+    pub fn player_id(player_id: i64) -> Self {
+        JsonMessagePart::PlayerId { text: player_id.to_string() }
+    }
+
+    pub fn player_name(player_id: i64) -> Self {
+        JsonMessagePart::PlayerName { text: player_id.to_string() }
+    }
+
+    pub fn item_id(item_id: i64, flags: i64, player: i64) -> Self {
+        JsonMessagePart::ItemId { text: item_id.to_string(), flags, player }
+    }
+
+    pub fn item_name(item_name: &str, flags: i64, player: i64) -> Self {
+        JsonMessagePart::ItemName { text: item_name.to_string(), flags, player }
+    }
+
+    pub fn location_id(location_id: i64, player: i64) -> Self {
+        JsonMessagePart::LocationId { text: location_id.to_string(), player }
+    }
+
+    pub fn location_name(location_name: &str, player: i64) -> Self {
+        JsonMessagePart::LocationName { text: location_name.to_string(), player }
+    }
+
+    pub fn entrance_name(entrance_name: &str) -> Self {
+        JsonMessagePart::EntranceName { text: entrance_name.to_string() }
+    }
+
+    pub fn color(text: &str, color: JsonMessageColor) -> Self {
+        JsonMessagePart::Color { text: text.to_string(), color }
+    }
+}
+
+impl From<PrintJsonPacket> for ServerClientPacket {
+    fn from(value: PrintJsonPacket) -> Self {
+        ServerClientPacket::PrintJson(value)
     }
 }

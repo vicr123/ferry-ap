@@ -12,12 +12,7 @@ use bigdecimal::{BigDecimal, RoundingMode, ToPrimitive};
 use ferry_ap::ap_network::client_server::{
     ClientServerPacket, DataStorageOperation, DataStorageOperationOpcode,
 };
-use ferry_ap::ap_network::server_client::{
-    ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket,
-    DataPackagePacketData, LocationInfoPacket, NetworkItem, NetworkPlayer, NetworkSlot,
-    ReceivedItemsPacket, RetrievedPacket, RoomInfoPacket, RoomUpdatePacket, ServerClientPacket,
-    SetReplyPacket,
-};
+use ferry_ap::ap_network::server_client::{ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket, DataPackagePacketData, JsonMessagePart, LocationInfoPacket, NetworkItem, NetworkPlayer, NetworkSlot, PrintJsonPacket, ReceivedItemsPacket, RetrievedPacket, RoomInfoPacket, RoomUpdatePacket, ServerClientPacket, SetReplyPacket};
 use ferry_ap::ap_network::{BounceOperator, NetworkVersion, Permissions};
 use ferry_ap::db;
 use ferry_ap::db::DbWrapper;
@@ -304,6 +299,9 @@ pub async fn ws_handler(
                                 }
                             }
                         }
+                        BrokerMessage::Chat { message_packet } => {
+                            ws_tx.send(message_packet).await;
+                        }
                     }
                 }
             }
@@ -407,7 +405,7 @@ async fn process_packet(
                         .map(|player| NetworkPlayer {
                             team: 0,
                             slot: player.number,
-                            alias: Default::default(),
+                            alias: player.name.clone(),
                             name: player.name.clone(),
                         })
                         .collect(),
@@ -452,6 +450,24 @@ async fn process_packet(
                     hint_points: 0,
                 })
                 .await;
+                
+                tx.send(PrintJsonPacket::Tutorial {
+                    data: vec![
+                        JsonMessagePart::text("You have logged in successfully as "),
+                        JsonMessagePart::player_id(player.number),
+                        JsonMessagePart::text("."),
+                    ],
+                }).await;
+                tx.send(PrintJsonPacket::Tutorial {
+                    data: vec![
+                        JsonMessagePart::text("Get started with server commands by issuing the !help command."),
+                    ],
+                }).await;
+                tx.send(PrintJsonPacket::Tutorial {
+                    data: vec![
+                        JsonMessagePart::text("If your client supports it, you may also be able to run local commands - you can use the /help command for more information on these."),
+                    ],
+                }).await;
 
                 sync_all_items(db_room.clone(), player.number, tx.clone()).await?;
             }
@@ -617,10 +633,11 @@ async fn process_packet(
             )
         }
         ClientServerPacket::Say(say_packet) => {
-            warn!(
-                "Received SayPacket but it is not implemented yet: {:?}",
-                say_packet
-            )
+            if let WsState::Authenticated { slot_number, .. } = *state {
+                controller
+                    .process_chat_message(&say_packet.text, slot_number)
+                    .await;
+            }
         }
     }
 

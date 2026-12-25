@@ -5,6 +5,7 @@ use std::sync::Arc;
 use async_broadcast::{broadcast, Receiver, Sender, SendError};
 use tokio::io::AsyncWriteExt;
 use tokio::sync::RwLock;
+use ferry_ap::ap_network::server_client::PrintJsonPacket;
 use ferry_ap::db::DbWrapper;
 use crate::room_controller::RoomController;
 
@@ -36,6 +37,9 @@ pub enum BrokerMessage {
     },
     Bounce {
         bounce_packet: BouncePacket
+    },
+    Chat {
+        message_packet: PrintJsonPacket
     }
 }
 
