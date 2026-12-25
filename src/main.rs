@@ -26,7 +26,7 @@ struct Args {
 }
 
 #[derive(RustEmbed, Clone)]
-#[folder = "./frontend/dist"]
+#[folder = "frontend/dist/"]
 pub struct FrontendAssets;
 
 #[tokio::main]
