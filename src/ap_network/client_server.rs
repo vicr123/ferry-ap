@@ -35,8 +35,8 @@ pub struct ConnectPacket {
 
 #[derive(Debug, Deserialize)]
 pub struct ConnectUpdatePacket {
-    pub items_handling: u8,
-    pub tags: Vec<String>,
+    pub items_handling: Option<u8>,
+    pub tags: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
