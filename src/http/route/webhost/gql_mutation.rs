@@ -38,6 +38,12 @@ impl OperationResult {
     }
 }
 
+#[derive(Enum, Copy, Clone, Eq, PartialEq)]
+pub enum CollectReleaseOperation {
+    Collect,
+    Release,
+}
+
 #[Object]
 impl WebhostMutation {
     async fn import_seed(
@@ -120,6 +126,32 @@ impl WebhostMutation {
 
         let room_controller = state.create_room_controller(&room_id).await;
         room_controller.check_locations(player, &locations).await?;
+
+        Ok(OperationResult::success())
+    }
+
+    async fn collect_release_locations(
+        &self,
+        ctx: &Context<'_>,
+        room_id: String,
+        player: i64,
+        operation: CollectReleaseOperation,
+        modification_token: String,
+    ) -> async_graphql::Result<OperationResult> {
+        let state = ctx.data::<RouterState>()?;
+        let room_id = from_words(&room_id)?;
+
+        verify_modification_token(ctx, &room_id, &modification_token)?;
+
+        let room_controller = state.create_room_controller(&room_id).await;
+        match operation {
+            CollectReleaseOperation::Collect => {
+                room_controller.collect_game(player).await?;
+            }
+            CollectReleaseOperation::Release => {
+                room_controller.release_game(player).await?;
+            }
+        }
 
         Ok(OperationResult::success())
     }

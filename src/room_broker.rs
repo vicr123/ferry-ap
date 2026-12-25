@@ -2,15 +2,16 @@ use ferry_ap::ap_network::BouncePacket;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::broadcast::error::SendError;
-use tokio::sync::broadcast::{Receiver, Sender};
-use tokio::sync::{RwLock, broadcast};
+use async_broadcast::{broadcast, Receiver, Sender, SendError};
+use tokio::io::AsyncWriteExt;
+use tokio::sync::RwLock;
 use ferry_ap::db::DbWrapper;
 use crate::room_controller::RoomController;
 
+// TODO: Keep weak references to these so the room shuts down once no one else is listening
 #[derive(Default)]
 pub struct RoomBroker {
-    rooms: Arc<RwLock<HashMap<Vec<u8>, Sender<BrokerMessage>>>>,
+    rooms: Arc<RwLock<HashMap<Vec<u8>, (Sender<BrokerMessage>, Receiver<BrokerMessage>)>>>,
 }
 
 #[derive(Clone)]
@@ -44,28 +45,28 @@ impl RoomBroker {
     }
 
     async fn create_broadcast_for_room(&self, room_id: &[u8]) -> Sender<BrokerMessage> {
-        let (tx, _) = broadcast::channel(32);
+        let (tx, rx) = broadcast(2048);
         self.rooms
             .write()
             .await
-            .insert(room_id.to_vec(), tx.clone());
+            .insert(room_id.to_vec(), (tx.clone(), rx));
         tx
     }
 
     pub async fn rx_room(&self, room_id: &[u8]) -> Receiver<BrokerMessage> {
         let rooms = self.rooms.read().await;
-        if let Some(tx) = rooms.get(room_id) {
-            tx.subscribe()
+        if let Some((tx, _)) = rooms.get(room_id) {
+            tx.new_receiver()
         } else {
             drop(rooms);
             let tx = self.create_broadcast_for_room(room_id).await;
-            tx.subscribe()
+            tx.new_receiver()
         }
     }
 
     pub async fn tx_room(&self, room_id: &[u8]) -> Sender<BrokerMessage> {
         let rooms = self.rooms.read().await;
-        if let Some(tx) = rooms.get(room_id) {
+        if let Some((tx, _)) = rooms.get(room_id) {
             tx.clone()
         } else {
             drop(rooms);
@@ -79,12 +80,12 @@ impl RoomBroker {
         room_id: &[u8],
     ) -> (Sender<BrokerMessage>, Receiver<BrokerMessage>) {
         let rooms = self.rooms.read().await;
-        if let Some(tx) = rooms.get(room_id) {
-            (tx.clone(), tx.subscribe())
+        if let Some((tx, _)) = rooms.get(room_id) {
+            (tx.clone(), tx.new_receiver())
         } else {
             drop(rooms);
             let tx = self.create_broadcast_for_room(room_id).await;
-            let rx = tx.subscribe();
+            let rx = tx.new_receiver();
             (tx, rx)
         }
     }
@@ -95,8 +96,8 @@ impl RoomBroker {
         message: BrokerMessage,
     ) -> Result<(), SendError<BrokerMessage>> {
         let rooms = self.rooms.read().await;
-        if let Some(tx) = rooms.get(room_id) {
-            tx.send(message)?;
+        if let Some((tx, _)) = rooms.get(room_id) {
+            tx.broadcast(message).await?;
         }
         Ok(())
     }

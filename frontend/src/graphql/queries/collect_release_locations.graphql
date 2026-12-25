@@ -1,0 +1,5 @@
+mutation CollectReleaseLocations($roomId: String!, $modificationToken: String!, $player: Int!, $operation: CollectReleaseOperation!) {
+    collectReleaseLocations(roomId: $roomId, modificationToken: $modificationToken, player: $player, operation: $operation) {
+        ok
+    }
+}

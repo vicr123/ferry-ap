@@ -14,6 +14,8 @@ import {
   type ChangeRoomPasswordMutationVariables,
   CheckLocationsDocument,
   type CheckLocationsMutationVariables,
+  CollectReleaseLocationsDocument,
+  type CollectReleaseLocationsMutationVariables,
   GetRoomDocument,
   type GetRoomQuery,
 } from '#/graphql/generated/graphql.ts'
@@ -261,6 +263,8 @@ function PlayerCard({
   const { t } = useTranslation()
 
   const [sendLocationDialogOpen, setSendLocationDialogOpen] = useState(false)
+  const [releaseCollectDialogOpen, setReleaseCollectDialogOpen] =
+    useState(false)
 
   const datapackage: DataPackage | undefined = JSON.parse(
     games.find((game) => game.name === player.game.name)?.datapackage ??
@@ -275,7 +279,7 @@ function PlayerCard({
             <Button onClick={() => setSendLocationDialogOpen(true)}>
               {t('ROOM_ADMIN_SEND_LOCATION')}
             </Button>
-            <Button onClick={() => void 0}>
+            <Button onClick={() => setReleaseCollectDialogOpen(true)}>
               {t('ROOM_ADMIN_RELEASE_COLLECT')}
             </Button>
             <Button onClick={() => void 0}>{t('ROOM_ADMIN_SEND_ITEM')}</Button>
@@ -293,6 +297,13 @@ function PlayerCard({
             modificationToken={modificationToken}
             player={player}
             datapackage={datapackage}
+          />
+          <ReleaseCollectDialog
+            open={releaseCollectDialogOpen}
+            setOpen={setReleaseCollectDialogOpen}
+            roomId={roomId}
+            modificationToken={modificationToken}
+            player={player}
           />
         </>
       )}
@@ -376,6 +387,72 @@ function SendLocationDialog({
         <Button onClick={() => setOpen(false)}>{t('DIALOG_CLOSE')}</Button>
         <Button onClick={doCheckLocations}>
           {t('ROOM_ADMIN_SEND_LOCATIONS')}
+        </Button>
+      </DialogButtons>
+    </Dialog>
+  )
+}
+
+function ReleaseCollectDialog({
+  open,
+  setOpen,
+  roomId,
+  modificationToken,
+  player,
+}: {
+  open: boolean
+  setOpen: (open: boolean) => void
+  roomId: string
+  modificationToken: string
+  player: GetRoomQuery['room']['players'][number]
+}) {
+  const { t } = useTranslation()
+
+  const queryClient = useQueryClient()
+  const releaseCollect = useMutation({
+    mutationFn: async (vars: CollectReleaseLocationsMutationVariables) => {
+      return await gqlClient.request(CollectReleaseLocationsDocument, vars)
+    },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['room', roomId] })
+    },
+  })
+
+  const doRelease = useCallback(async () => {
+    await releaseCollect.mutateAsync({
+      roomId,
+      modificationToken,
+      operation: 'RELEASE',
+      player: player.number,
+    })
+
+    setOpen(false)
+  }, [])
+
+  const doCollect = useCallback(async () => {
+    await releaseCollect.mutateAsync({
+      roomId,
+      modificationToken,
+      operation: 'COLLECT',
+      player: player.number,
+    })
+
+    setOpen(false)
+  }, [])
+
+  return (
+    <Dialog open={open} setOpen={setOpen}>
+      <DialogTitle>{t('ROOM_ADMIN_RELEASE_COLLECT')}</DialogTitle>
+      <DialogContent>
+        <span>{t('ROOM_ADMIN_RELEASE_COLLECT_DESCRIPTION')}</span>
+      </DialogContent>
+      <DialogButtons>
+        <Button onClick={() => setOpen(false)}>{t('DIALOG_CLOSE')}</Button>
+        <Button onClick={doRelease}>
+          {t('ROOM_ADMIN_RELEASE_COLLECT_RELEASE')}
+        </Button>
+        <Button onClick={doCollect}>
+          {t('ROOM_ADMIN_RELEASE_COLLECT_COLLECT')}
         </Button>
       </DialogButtons>
     </Dialog>

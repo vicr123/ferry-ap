@@ -205,7 +205,7 @@ CREATE VIEW rooms.locations AS
     SELECT rooms.id AS room_id, player_location_checks.sender_number, player_location_checks.sender_location, player_location_checks.receiver_number, player_location_checks.receiver_item, player_location_checks.item_flags, location_checks.time
     FROM rooms.rooms
         JOIN seeds.player_location_checks ON player_location_checks.seed = rooms.seed
-        LEFT JOIN rooms.location_checks ON location_checks.seed = rooms.seed AND location_checks.sender_number = player_location_checks.sender_number and location_checks.sender_location = player_location_checks.sender_location;
+        LEFT JOIN rooms.location_checks ON location_checks.room = rooms.id AND location_checks.sender_number = player_location_checks.sender_number and location_checks.sender_location = player_location_checks.sender_location;
 
 CREATE VIEW rooms.player_inventory AS
     SELECT

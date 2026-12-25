@@ -42,6 +42,9 @@
   "ROOM_ADMIN_SEND_LOCATIONS": "Send Location",
   "ROOM_ADMIN_SEND_LOCATIONS_FIELD": "Locations to send",
   "ROOM_ADMIN_SEND_LOCATIONS_DESCRIPTION": "If necessary, you can force {{player}} to check locations here. Checking a location will mark it as completed, and send out the corresponding item.",
+  "ROOM_ADMIN_RELEASE_COLLECT_DESCRIPTION": "What do you want to do?",
+  "ROOM_ADMIN_RELEASE_COLLECT_RELEASE": "Release",
+  "ROOM_ADMIN_RELEASE_COLLECT_COLLECT": "Collect",
   "DIALOG_CLOSE": "Close",
   "DIALOG_OK": "OK",
   "DIALOG_CANCEL": "Cancel"

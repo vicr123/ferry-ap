@@ -282,6 +282,25 @@ impl RoomWrapper {
             .collect()
     }
 
+    pub async fn locations_sent_to(self, slot: i64) -> anyhow::Result<Vec<LocationsResult>> {
+        let result = sqlx::query("SELECT sender_number, sender_location, receiver_number, receiver_item, time FROM rooms.locations WHERE room_id = $1 AND receiver_number = $2")
+            .bind(&self.id)
+            .bind(slot)
+            .fetch_all(&self.db)
+            .await?;
+
+        result
+            .iter()
+            .map(|row| {
+                Ok(LocationsResult {
+                    sender_number: row.try_get("sender_number")?,
+                    sender_location: row.try_get("sender_location")?,
+                    checked_at: row.try_get("time")?,
+                })
+            })
+            .collect()
+    }
+
     pub async fn inventory(self, slot: i64) -> anyhow::Result<Vec<CheckResult>> {
         let result = sqlx::query("SELECT player_inventory.index, player_inventory.sender_number, player_inventory.sender_location, player_inventory.player_number, player_inventory.item, player_inventory.item_flags FROM rooms.player_inventory WHERE player_inventory.room = $1 AND player_inventory.player_number = $2")
             .bind(&self.id)
