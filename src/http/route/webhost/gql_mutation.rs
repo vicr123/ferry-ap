@@ -100,6 +100,9 @@ impl WebhostMutation {
                 room_db
                     .update_room_password(password.as_ref().map(|s| s.as_str()))
                     .await?;
+
+                let room_controller = state.create_room_controller(&room_id).await;
+                room_controller.disconnect_players().await;
             }
             RoomPassword::AdminPassword => {
                 room_db
@@ -152,6 +155,18 @@ impl WebhostMutation {
                 room_controller.release_game(player).await?;
             }
         }
+
+        Ok(OperationResult::success())
+    }
+
+    async fn disconnect_players(&self, ctx: &Context<'_>, room_id: String, modification_token: String) -> async_graphql::Result<OperationResult> {
+        let state = ctx.data::<RouterState>()?;
+        let room_id = from_words(&room_id)?;
+
+        verify_modification_token(ctx, &room_id, &modification_token)?;
+
+        let room_controller = state.create_room_controller(&room_id).await;
+        room_controller.disconnect_players().await;
 
         Ok(OperationResult::success())
     }

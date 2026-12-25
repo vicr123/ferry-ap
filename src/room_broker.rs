@@ -40,7 +40,8 @@ pub enum BrokerMessage {
     },
     Chat {
         message_packet: PrintJsonPacket
-    }
+    },
+    Disconnect
 }
 
 impl RoomBroker {

@@ -180,4 +180,11 @@ impl RoomController {
             log::error!("Failed to send chat message: {}", e);
         }
     }
+    
+    pub async fn disconnect_players(&self) {
+        let _ = self
+            .tx
+            .broadcast(BrokerMessage::Disconnect)
+            .await;
+    }
 }

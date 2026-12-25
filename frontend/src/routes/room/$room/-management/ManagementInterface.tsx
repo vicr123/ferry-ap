@@ -16,6 +16,8 @@ import {
   type CheckLocationsMutationVariables,
   CollectReleaseLocationsDocument,
   type CollectReleaseLocationsMutationVariables,
+  DisconnectPlayersDocument,
+  type DisconnectPlayersMutationVariables,
   GetRoomDocument,
   type GetRoomQuery,
 } from '#/graphql/generated/graphql.ts'
@@ -43,6 +45,8 @@ export function ManagementInterface({
   const [changePasswordDialogOpen, setChangePasswordDialogOpen] =
     useState(false)
   const [changeAdminPasswordDialogOpen, setChangeAdminPasswordDialogOpen] =
+    useState(false)
+  const [disconnectPlayersDialogOpen, setDisconnectPlayersDialogOpen] =
     useState(false)
 
   const getRoom = useSuspenseQuery({
@@ -90,6 +94,14 @@ export function ManagementInterface({
               {t('ROOM_ADMIN_CHANGE')}
             </Button>
           </ActionCard>
+          <ActionCard
+            title={t('ROOM_ADMIN_DISCONNECT_PLAYERS')}
+            subtitle={t('ROOM_ADMIN_DISCONNECT_PLAYERS_DESCRIPTION')}
+          >
+            <Button onClick={() => setDisconnectPlayersDialogOpen(true)}>
+              {t('ROOM_ADMIN_DISCONNECT_PLAYERS')}
+            </Button>
+          </ActionCard>
         </ActionCardList>
       </Section>
       <Section>
@@ -114,6 +126,12 @@ export function ManagementInterface({
       <ChangeAdminPasswordDialog
         open={changeAdminPasswordDialogOpen}
         setOpen={setChangeAdminPasswordDialogOpen}
+        roomId={room}
+        modificationToken={token}
+      />
+      <DisconnectPlayersDialog
+        open={disconnectPlayersDialogOpen}
+        setOpen={setDisconnectPlayersDialogOpen}
         roomId={room}
         modificationToken={token}
       />
@@ -174,6 +192,7 @@ function ChangePasswordDialog({
             onChange={(e) => setPassword(e.target.value)}
           />
         </FormField>
+        <span>{t('ROOM_ADMIN_PASSWORD_DISCONNECT_NOTIFICATION')}</span>
       </DialogContent>
       <DialogButtons>
         <Button onClick={() => setOpen(false)}>{t('DIALOG_CLOSE')}</Button>
@@ -243,6 +262,50 @@ function ChangeAdminPasswordDialog({
         <Button onClick={() => setOpen(false)}>{t('DIALOG_CLOSE')}</Button>
         <Button onClick={doPasswordChange}>
           {t('ROOM_ADMIN_ADMIN_PASSWORD_CHANGE')}
+        </Button>
+      </DialogButtons>
+    </Dialog>
+  )
+}
+
+function DisconnectPlayersDialog({
+  open,
+  setOpen,
+  roomId,
+  modificationToken,
+}: {
+  open: boolean
+  setOpen: (open: boolean) => void
+  roomId: string
+  modificationToken: string
+}) {
+  const { t } = useTranslation()
+
+  const disconnectPlayers = useMutation({
+    mutationFn: async (vars: DisconnectPlayersMutationVariables) => {
+      return await gqlClient.request(DisconnectPlayersDocument, vars)
+    },
+  })
+
+  const doPasswordChange = useCallback(async () => {
+    await disconnectPlayers.mutateAsync({
+      roomId,
+      modificationToken,
+    })
+
+    setOpen(false)
+  }, [])
+
+  return (
+    <Dialog open={open} setOpen={setOpen}>
+      <DialogTitle>{t('ROOM_ADMIN_DISCONNECT_PLAYERS')}</DialogTitle>
+      <DialogContent>
+        <span>{t('ROOM_ADMIN_DISCONNECT_PLAYERS_CONFIRM')}</span>
+      </DialogContent>
+      <DialogButtons>
+        <Button onClick={() => setOpen(false)}>{t('DIALOG_CANCEL')}</Button>
+        <Button onClick={doPasswordChange}>
+          {t('ROOM_ADMIN_DISCONNECT_PLAYERS')}
         </Button>
       </DialogButtons>
     </Dialog>

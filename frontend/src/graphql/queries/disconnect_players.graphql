@@ -1,0 +1,5 @@
+mutation DisconnectPlayers($roomId: String!, $modificationToken: String!) {
+    disconnectPlayers(roomId: $roomId, modificationToken: $modificationToken) {
+        ok
+    }
+}

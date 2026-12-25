@@ -211,7 +211,7 @@ pub async fn ws_handler(
             let ws_tx = ws_tx.clone();
             let state = room_state.clone();
             async move {
-                while let Ok(message) = rx.recv().await {
+                while let Some(Ok(message)) = cancellation_token.run_until_cancelled(rx.recv()).await {
                     let state = state.read().await;
                     match message {
                         BrokerMessage::DataStorageChanged { .. } => {}
@@ -308,6 +308,10 @@ pub async fn ws_handler(
                         BrokerMessage::Chat { message_packet } => {
                             ws_tx.send(message_packet).await;
                         }
+                        BrokerMessage::Disconnect => {
+                            cancellation_token.cancel();
+                            return;
+                        }
                     }
                 }
             }
@@ -318,11 +322,9 @@ pub async fn ws_handler(
             let ws_tx = ws_tx.clone();
             let state = room_state.clone();
             async move {
-                while let Some(message) = ws_rx.next().await {
-                    if cancellation_token.is_cancelled() {
-                        break;
-                    }
-
+                while let Some(Some(message)) =
+                    cancellation_token.run_until_cancelled(ws_rx.next()).await
+                {
                     if let Err(e) = process_packet(
                         message,
                         &room_id,
