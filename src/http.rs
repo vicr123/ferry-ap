@@ -1,5 +1,7 @@
 pub mod route;
 
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use sqlx::{Pool, Postgres};
 use tokio::net::{TcpListener, UnixListener};
 use tracing::{error, info};
@@ -39,12 +41,20 @@ pub async fn start_web_server(config: &crate::config::Config, db: Pool<Postgres>
             }
             Listen::UnixSocket {
                 socket_path,
+                mode,
                 ..
             } => {
                 let Ok(unix_listener) = UnixListener::bind(socket_path) else {
                     error!("Failed to bind to unix socket: {}", socket_path);
                     continue;
                 };
+
+                if let Some(mode) = mode {
+                    if let Err(e) = fs::set_permissions(socket_path, fs::Permissions::from_mode(*mode)) {
+                        error!("Failed to set permissions on unix socket: {}", e);
+                        continue;
+                    }
+                }
 
                 let app = app.clone();
 

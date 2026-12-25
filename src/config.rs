@@ -16,6 +16,7 @@ pub enum Listen {
     },
     UnixSocket {
         socket_path: String,
+        mode: Option<u32>,
         tls: Option<TlsConfig>
     }
 }
