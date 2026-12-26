@@ -38,6 +38,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use tokio::sync::broadcast::Sender;
+use tokio_util::bytes::Bytes;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
@@ -69,26 +70,37 @@ impl ArchipelagoIncomingWs {
             return Some(self.pending_messages.remove(0));
         }
 
-        let Some(message) = self.rx.next().await else {
-            return None;
-        };
-
-        let Ok(message) = message else {
-            return None;
-        };
-
-        let message = message.into_data();
-
-        self.pending_messages = match serde_json::from_slice(&message) {
-            Ok(packet) => packet,
-            Err(e) => {
-                error!("Failed to deserialize incoming message: {}", e);
-                error!("Incoming message was: {:?}", message);
+        loop {
+            let Some(message) = self.rx.next().await else {
                 return None;
-            }
-        };
+            };
 
-        Some(self.pending_messages.remove(0))
+            let Ok(message) = message else {
+                return None;
+            };
+
+            let message = match message {
+                Message::Text(text) => Bytes::from(text),
+                Message::Binary(binary) => binary,
+                Message::Ping(_) | Message::Pong(_) => {
+                    continue;
+                }
+                Message::Close(_) => {
+                    return None;
+                }
+            };
+
+            self.pending_messages = match serde_json::from_slice(&message) {
+                Ok(packet) => packet,
+                Err(e) => {
+                    error!("Failed to deserialize incoming message: {}", e);
+                    error!("Incoming message was: {:?}", message);
+                    return None;
+                }
+            };
+
+            return Some(self.pending_messages.remove(0));
+        }
     }
 }
 
@@ -638,12 +650,14 @@ async fn process_packet(
                     .await;
                 }
 
-                controller.tx(BrokerMessage::DataStorageChanged {
-                    key: set_packet.key,
-                    value: new_value,
-                    old_value,
-                    slot: slot_number,
-                }).await?;
+                controller
+                    .tx(BrokerMessage::DataStorageChanged {
+                        key: set_packet.key,
+                        value: new_value,
+                        old_value,
+                        slot: slot_number,
+                    })
+                    .await?;
             }
         }
         ClientServerPacket::LocationScouts(location_scouts_packet) => {
