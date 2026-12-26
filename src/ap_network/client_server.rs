@@ -28,7 +28,10 @@ pub struct ConnectPacket {
     pub password: Option<String>,
     pub slot_data: bool,
     pub items_handling: u8,
-    pub uuid: String,
+
+    // AP network protocol defines UUID as a string
+    // APCpp sends UUID as a number...
+    pub uuid: Value,
     pub tags: Vec<String>,
     pub version: NetworkVersion,
 }
