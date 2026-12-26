@@ -66,7 +66,10 @@ pub struct GetDataPackagePacket {
 #[derive(Debug, Deserialize)]
 pub struct SetPacket {
     pub key: String,
-    pub default: Value,
+
+    // AP network protocol defines default as any
+    // which I guess also includes omitting the field...
+    pub default: Option<Value>,
     pub want_reply: bool,
     pub operations: Vec<DataStorageOperation>,
 

@@ -619,18 +619,18 @@ async fn process_packet(
             if let WsState::Authenticated { slot_number, .. } = *state {
                 let mut old_value = Value::Null;
                 let mut new_value = Value::Null;
+                let default = set_packet
+                    .default
+                    .clone()
+                    .unwrap_or_else(|| Value::Number(0.into()));
                 db_room
                     .room_write_datastorage(
                         &set_packet.key,
-                        set_packet.default.clone(),
+                        default.clone(),
                         |mut value| {
                             old_value = value.clone();
                             for operation in set_packet.operations {
-                                value = mutate_datastorage_value(
-                                    value,
-                                    operation,
-                                    set_packet.default.clone(),
-                                )?;
+                                value = mutate_datastorage_value(value, operation, default.clone())?;
                             }
                             new_value = value.clone();
                             Ok(value)
