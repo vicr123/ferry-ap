@@ -308,19 +308,19 @@ pub async fn ws_handler(
                                     .is_none_or(|tags| tags.iter().any(|tag| tags.contains(tag)));
 
                                 let bounce = match bounce_packet.operator {
-                                    BounceOperator::Or => {
+                                    Some(BounceOperator::Or) => {
                                         team_matching
                                             || slot_matching
                                             || game_matching
                                             || tag_matching
                                     }
-                                    BounceOperator::And => {
+                                    Some(BounceOperator::And) => {
                                         team_matching
                                             && slot_matching
                                             && game_matching
                                             && tag_matching
                                     }
-                                    BounceOperator::Legacy => {
+                                    Some(BounceOperator::Legacy) | None => {
                                         team_matching
                                             && (game_matching || slot_matching || tag_matching)
                                     }

@@ -87,14 +87,24 @@ impl From<Permissions> for PermissionsProxy {
 
 #[derive(Debug, Deserialize, Serialize, Clone)]
 pub struct BouncePacket {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub teams: Option<Vec<i64>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub games: Option<Vec<String>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub slots: Option<Vec<i64>>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<String>>,
 
     #[serde(default)]
-    pub operator: BounceOperator,
-    pub data: Value
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub operator: Option<BounceOperator>,
+
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>
 }
 
 #[derive(Debug, Deserialize, Serialize, Default, Clone)]
