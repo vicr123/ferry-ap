@@ -72,7 +72,7 @@ impl TryFrom<(String, String, Box<[i64]>, Box<[i64]>)> for SlotInfo {
     }
 }
 
-#[derive(Deserialize, Serialize, Debug, Copy, Clone, sqlx::Type)]
+#[derive(Deserialize, Serialize, Debug, Copy, Clone, sqlx::Type, Eq, PartialEq)]
 #[sqlx(type_name = "collect_release_modes", rename_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum ReleaseCollectMode {
@@ -83,7 +83,7 @@ pub enum ReleaseCollectMode {
     Goal
 }
 
-#[derive(Deserialize, Serialize, Debug, Copy, Clone, sqlx::Type)]
+#[derive(Deserialize, Serialize, Debug, Copy, Clone, sqlx::Type, Eq, PartialEq)]
 #[sqlx(type_name = "countdown_modes", rename_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum CountdownMode {
@@ -92,7 +92,7 @@ pub enum CountdownMode {
     Disabled
 }
 
-#[derive(Deserialize, Serialize, Debug, Copy, Clone, sqlx::Type)]
+#[derive(Deserialize, Serialize, Debug, Copy, Clone, sqlx::Type, Eq, PartialEq)]
 #[sqlx(type_name = "remaining_modes", rename_all = "kebab-case")]
 #[serde(rename_all = "kebab-case")]
 pub enum RemainingMode {

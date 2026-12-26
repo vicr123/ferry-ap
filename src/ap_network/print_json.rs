@@ -80,8 +80,9 @@ impl PrintJsonPacket {
             slot: player,
             team: 0,
             data: vec![
+                JsonMessagePart::text("["),
                 JsonMessagePart::player_id(player),
-                JsonMessagePart::text(": "),
+                JsonMessagePart::text("]: "),
                 JsonMessagePart::text(message),
             ],
         }
@@ -104,6 +105,7 @@ impl PrintJsonPacket {
             },
             data: if sender_number == receiver_number {
                 vec![
+                    JsonMessagePart::text("[Server]: "),
                     JsonMessagePart::player_id(sender_number),
                     JsonMessagePart::text(" found their own "),
                     JsonMessagePart::item_id(receiver_item, item_flags, receiver_number),
@@ -113,6 +115,7 @@ impl PrintJsonPacket {
                 ]
             } else {
                 vec![
+                    JsonMessagePart::text("[Server]: "),
                     JsonMessagePart::player_id(sender_number),
                     JsonMessagePart::text(" sent "),
                     JsonMessagePart::item_id(receiver_item, item_flags, receiver_number),
@@ -132,6 +135,7 @@ impl PrintJsonPacket {
             team: 0,
             tags: tags.to_vec(),
             data: vec![
+                JsonMessagePart::text("[Server]: "),
                 JsonMessagePart::player_id(player),
                 JsonMessagePart::text(&format!(
                     " joined (playing {}, with tags [{}])",
@@ -147,9 +151,10 @@ impl PrintJsonPacket {
             slot: player,
             team: 0,
             data: vec![
+                JsonMessagePart::text("[Server]: "),
                 JsonMessagePart::player_id(player),
                 JsonMessagePart::text(&format!(
-                    "(playing {game}) left (had tags [{}])",
+                    " (playing {game}) left (had tags [{}])",
                     tags.join(", ")
                 )),
             ],
@@ -161,14 +166,51 @@ impl PrintJsonPacket {
             slot: player,
             team: 0,
             data: vec![
+                JsonMessagePart::text("[Server]: "),
                 JsonMessagePart::player_id(player),
                 JsonMessagePart::text(&format!(
-                    "(playing {game}) updated their tags from [{}] to [{}]",
+                    " (playing {game}) updated their tags from [{}] to [{}]",
                     old_tags.join(", "),
                     new_tags.join(", "),
                 )),
             ],
             tags: new_tags.to_vec(),
+        }
+    }
+
+    pub fn release(player: i64) -> Self {
+        PrintJsonPacket::Release {
+            slot: player,
+            team: 0,
+            data: vec![
+                JsonMessagePart::text("[Server]: "),
+                JsonMessagePart::player_id(player),
+                JsonMessagePart::text(" released their remaining items."),
+            ],
+        }
+    }
+
+    pub fn collect(player: i64) -> Self {
+        PrintJsonPacket::Collect {
+            slot: player,
+            team: 0,
+            data: vec![
+                JsonMessagePart::text("[Server]: "),
+                JsonMessagePart::player_id(player),
+                JsonMessagePart::text(" collected all their items."),
+            ],
+        }
+    }
+
+    pub fn goal(player: i64) -> Self {
+        PrintJsonPacket::Goal {
+            slot: player,
+            team: 0,
+            data: vec![
+                JsonMessagePart::text("[Server]: "),
+                JsonMessagePart::player_id(player),
+                JsonMessagePart::text(" achieved their goal condition."),
+            ],
         }
     }
 

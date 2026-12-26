@@ -20,7 +20,7 @@ use ferry_ap::ap_network::server_client::{
     ReceivedItemsPacket, RetrievedPacket, RoomInfoPacket, RoomUpdatePacket, ServerClientPacket,
     SetReplyPacket,
 };
-use ferry_ap::ap_network::{BounceOperator, NetworkVersion, Permissions};
+use ferry_ap::ap_network::{BounceOperator, ClientStatus, NetworkVersion, Permissions};
 use ferry_ap::db;
 use ferry_ap::db::DbWrapper;
 use ferry_ap::db::room::RoomWrapper;
@@ -532,7 +532,7 @@ async fn process_packet(
 
             for key in &get_packet.keys {
                 info!("Get key: {key}");
-                let (value, _) = get_datastorage_value(db_room.clone(), key).await?;
+                let (value, _) = get_datastorage_value(db_room.clone(), controller.clone(), key).await?;
                 map.insert(key.clone(), value);
             }
 
@@ -551,7 +551,7 @@ async fn process_packet(
                 subscribed_datastorage_keys.extend(set_notify_packet.keys.iter().cloned());
 
                 for key in set_notify_packet.keys {
-                    let (value, slot) = get_datastorage_value(db_room.clone(), &key).await?;
+                    let (value, slot) = get_datastorage_value(db_room.clone(), controller.clone(), &key).await?;
                     tx.send(SetReplyPacket {
                         key,
                         slot,
@@ -666,10 +666,25 @@ async fn process_packet(
             )
         }
         ClientServerPacket::StatusUpdate(status_update_packet) => {
-            warn!(
-                "Received StatusUpdatePacket but it is not implemented yet: {:?}",
-                status_update_packet
-            )
+            if let WsState::Authenticated { slot_number, .. } = *state {
+                match status_update_packet.status {
+                    ClientStatus::Unknown | ClientStatus::Connected => {
+                        // Unready the client
+                        controller.set_player_ready(slot_number, false).await?;
+                    }
+                    ClientStatus::Ready => {
+                        // Ready the client
+                        controller.set_player_ready(slot_number, true).await?;
+                    }
+                    ClientStatus::Playing => {
+                        // Noop?
+                    }
+                    ClientStatus::Goal => {
+                        // Goal the client
+                        controller.goal_slot(slot_number).await?;
+                    }
+                }
+            }
         }
         ClientServerPacket::Say(say_packet) => {
             if let WsState::Authenticated { slot_number, .. } = *state {
@@ -683,7 +698,11 @@ async fn process_packet(
     Ok(())
 }
 
-async fn get_datastorage_value(db: RoomWrapper, key: &str) -> anyhow::Result<(Value, i64)> {
+async fn get_datastorage_value(
+    db: RoomWrapper,
+    controller: RoomController,
+    key: &str,
+) -> anyhow::Result<(Value, i64)> {
     let value;
     if key.starts_with("_read_") {
         let inner_key = &key[6..];
@@ -745,7 +764,15 @@ async fn get_datastorage_value(db: RoomWrapper, key: &str) -> anyhow::Result<(Va
                 serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
             }
         } else if inner_key.starts_with("client_status_") {
-            value = serde_json::to_value(&0).unwrap();
+            value = if let Some(team) = parts.get(2)
+                && let Ok(_team) = team.parse::<i64>()
+                && let Some(player) = parts.get(3)
+                && let Ok(player) = player.parse::<i64>()
+            {
+                serde_json::to_value(controller.calculate_client_status(player).await?)?
+            } else {
+                serde_json::to_value(&0).unwrap()
+            }
         } else if inner_key.starts_with("race_mode_") {
             value = serde_json::to_value(&0).unwrap();
         } else {

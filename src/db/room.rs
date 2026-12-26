@@ -63,7 +63,15 @@ impl RoomWrapper {
     }
 
     pub async fn room_players(self) -> anyhow::Result<Vec<RoomPlayers>> {
-        let players = sqlx::query("SELECT players.number, players.name, players.game, players.slot_data FROM rooms.rooms JOIN seeds.seeds ON rooms.seed = seeds.id NATURAL JOIN seeds.players WHERE rooms.rooms.id = $1")
+        let players = sqlx::query("
+            SELECT seeds.players.number, seeds.players.name, seeds.players.game, seeds.players.slot_data, rooms.players.ready, rooms.players.goal_reached
+                FROM rooms.rooms
+                    JOIN seeds.seeds ON rooms.seed = seeds.id
+                    JOIN seeds.players ON seeds.players.seed = seeds.id
+                    JOIN rooms.players ON
+                        seeds.players.number = rooms.players.player_number AND
+                        rooms.rooms.id = rooms.players.room
+                WHERE rooms.rooms.id = $1")
             .bind(self.id)
             .fetch_all(&self.db)
             .await?;
@@ -76,6 +84,8 @@ impl RoomWrapper {
                     name: row.try_get("name")?,
                     game: row.try_get("game")?,
                     slot_data: serde_json::from_slice(row.try_get("slot_data")?)?,
+                    ready: row.try_get("ready")?,
+                    goal_reached: row.try_get("goal_reached")?,
                 })
             })
             .collect()
@@ -342,6 +352,27 @@ impl RoomWrapper {
 
         Ok(())
     }
+
+    pub async fn set_ready(self, player: i64, ready: bool) -> anyhow::Result<()> {
+        sqlx::query("UPDATE rooms.players SET ready = $1 WHERE room = $2 AND player_number = $3")
+            .bind(ready)
+            .bind(&self.id)
+            .bind(player)
+            .execute(&self.db)
+            .await?;
+
+        Ok(())
+    }
+
+    pub async fn set_goaled(self, player: i64) -> anyhow::Result<()> {
+        sqlx::query("UPDATE rooms.players SET goal_reached = True WHERE room = $1 AND player_number = $2")
+            .bind(&self.id)
+            .bind(player)
+            .execute(&self.db)
+            .await?;
+
+        Ok(())
+    }
 }
 
 pub struct GetRoomResponse {
@@ -367,6 +398,8 @@ pub struct RoomPlayers {
     pub name: String,
     pub game: String,
     pub slot_data: Value,
+    pub ready: bool,
+    pub goal_reached: bool,
 }
 
 pub struct ReadDatastorage {

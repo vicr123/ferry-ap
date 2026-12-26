@@ -124,7 +124,7 @@ pub struct UpdateHintPacket {
 
 #[derive(Debug, Deserialize)]
 pub struct StatusUpdatePacket {
-    status: ClientStatus
+    pub status: ClientStatus
 }
 
 #[derive(Debug, Deserialize)]
