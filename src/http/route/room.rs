@@ -217,7 +217,30 @@ pub async fn ws_handler(
                 {
                     let state = state.read().await;
                     match message {
-                        BrokerMessage::DataStorageChanged { .. } => {}
+                        BrokerMessage::DataStorageChanged {
+                            key,
+                            value,
+                            old_value,
+                            slot,
+                        } => {
+                            if let WsState::Authenticated {
+                                subscribed_datastorage_keys,
+                                ..
+                            } = &*state
+                            {
+                                if subscribed_datastorage_keys.contains(&key) {
+                                    ws_tx
+                                        .send(SetReplyPacket {
+                                            key,
+                                            slot,
+                                            value,
+                                            original_value: old_value,
+                                            extra: Value::Null,
+                                        })
+                                        .await;
+                                }
+                            }
+                        }
                         BrokerMessage::ItemReceived {
                             index,
                             receiving_player,
@@ -532,7 +555,8 @@ async fn process_packet(
 
             for key in &get_packet.keys {
                 info!("Get key: {key}");
-                let (value, _) = get_datastorage_value(db_room.clone(), controller.clone(), key).await?;
+                let (value, _) =
+                    get_datastorage_value(db_room.clone(), controller.clone(), key).await?;
                 map.insert(key.clone(), value);
             }
 
@@ -551,7 +575,8 @@ async fn process_packet(
                 subscribed_datastorage_keys.extend(set_notify_packet.keys.iter().cloned());
 
                 for key in set_notify_packet.keys {
-                    let (value, slot) = get_datastorage_value(db_room.clone(), controller.clone(), &key).await?;
+                    let (value, slot) =
+                        get_datastorage_value(db_room.clone(), controller.clone(), &key).await?;
                     tx.send(SetReplyPacket {
                         key,
                         slot,
@@ -613,12 +638,12 @@ async fn process_packet(
                     .await;
                 }
 
-                let _ = controller.tx(BrokerMessage::DataStorageChanged {
+                controller.tx(BrokerMessage::DataStorageChanged {
                     key: set_packet.key,
                     value: new_value,
                     old_value,
                     slot: slot_number,
-                });
+                }).await?;
             }
         }
         ClientServerPacket::LocationScouts(location_scouts_packet) => {
