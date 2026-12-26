@@ -13,11 +13,12 @@ use bigdecimal::{BigDecimal, RoundingMode, ToPrimitive};
 use ferry_ap::ap_network::client_server::{
     ClientServerPacket, DataStorageOperation, DataStorageOperationOpcode,
 };
+use ferry_ap::ap_network::print_json::{JsonMessagePart, PrintJsonPacket};
 use ferry_ap::ap_network::server_client::{
     ConnectedPacket, ConnectionRefusalReason, ConnectionRefusedPacket, DataPackagePacket,
-    DataPackagePacketData, JsonMessagePart, LocationInfoPacket, NetworkItem, NetworkPlayer,
-    NetworkSlot, PrintJsonPacket, ReceivedItemsPacket, RetrievedPacket, RoomInfoPacket,
-    RoomUpdatePacket, ServerClientPacket, SetReplyPacket,
+    DataPackagePacketData, LocationInfoPacket, NetworkItem, NetworkPlayer, NetworkSlot,
+    ReceivedItemsPacket, RetrievedPacket, RoomInfoPacket, RoomUpdatePacket, ServerClientPacket,
+    SetReplyPacket,
 };
 use ferry_ap::ap_network::{BounceOperator, NetworkVersion, Permissions};
 use ferry_ap::db;
@@ -211,7 +212,9 @@ pub async fn ws_handler(
             let ws_tx = ws_tx.clone();
             let state = room_state.clone();
             async move {
-                while let Some(Ok(message)) = cancellation_token.run_until_cancelled(rx.recv()).await {
+                while let Some(Ok(message)) =
+                    cancellation_token.run_until_cancelled(rx.recv()).await
+                {
                     let state = state.read().await;
                     match message {
                         BrokerMessage::DataStorageChanged { .. } => {}
@@ -351,17 +354,7 @@ pub async fn ws_handler(
                 {
                     let _ = room_controller
                         .tx(BrokerMessage::Chat {
-                            message_packet: PrintJsonPacket::Part {
-                                slot: *slot_number,
-                                team: 0,
-                                data: vec![
-                                    JsonMessagePart::player_id(*slot_number),
-                                    JsonMessagePart::text(&format!(
-                                        " left (was playing {game}, had tags [{}])",
-                                        tags.join(", ")
-                                    )),
-                                ],
-                            },
+                            message_packet: PrintJsonPacket::part(*slot_number, tags, game),
                         })
                         .await;
                 }
@@ -486,41 +479,17 @@ async fn process_packet(
 
                 let _ = controller
                     .tx(BrokerMessage::Chat {
-                        message_packet: PrintJsonPacket::Join {
-                            slot: player.number,
-                            team: 0,
-                            tags: connect_packet.tags.clone(),
-                            data: vec![
-                                JsonMessagePart::player_id(player.number),
-                                JsonMessagePart::text(&format!(
-                                    " joined (playing {}, with tags [{}])",
-                                    player.game,
-                                    connect_packet.tags.join(", ")
-                                )),
-                            ],
-                        },
+                        message_packet: PrintJsonPacket::join(
+                            player.number,
+                            &connect_packet.tags,
+                            &player.game,
+                        ),
                     })
                     .await;
 
-                tx.send(PrintJsonPacket::Tutorial {
-                    data: vec![
-                        JsonMessagePart::text("You have logged in successfully as "),
-                        JsonMessagePart::player_id(player.number),
-                        JsonMessagePart::text("."),
-                    ],
-                })
-                .await;
-                tx.send(PrintJsonPacket::Tutorial {
-                    data: vec![JsonMessagePart::text(
-                        "Get started with server commands by issuing the !help command.",
-                    )],
-                })
-                .await;
-                tx.send(PrintJsonPacket::Tutorial {
-                    data: vec![
-                        JsonMessagePart::text("If your client supports it, you may also be able to run local commands - you can use the /help command for more information on these."),
-                    ],
-                }).await;
+                for tutorial_packet in PrintJsonPacket::tutorial(player.number) {
+                    tx.send(tutorial_packet).await;
+                }
 
                 sync_all_items(db_room.clone(), player.number, tx.clone()).await?;
             }
@@ -537,19 +506,12 @@ async fn process_packet(
                 if let Some(update_tags) = connect_update_packet.tags.clone() {
                     let _ = controller
                         .tx(BrokerMessage::Chat {
-                            message_packet: PrintJsonPacket::TagsChanged {
-                                slot: *slot_number,
-                                team: 0,
-                                data: vec![
-                                    JsonMessagePart::player_id(*slot_number),
-                                    JsonMessagePart::text(&format!(
-                                        " updated their tags from [{}] to [{}] (playing {game})",
-                                        tags.join(", "),
-                                        update_tags.join(", "),
-                                    )),
-                                ],
-                                tags: update_tags.clone(),
-                            },
+                            message_packet: PrintJsonPacket::tags_changed(
+                                *slot_number,
+                                tags,
+                                &update_tags,
+                                game,
+                            ),
                         })
                         .await;
 

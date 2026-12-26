@@ -1,7 +1,8 @@
 use crate::room_broker::BrokerMessage;
 use async_broadcast::{SendError, Sender};
 use ferry_ap::ap_network::BouncePacket;
-use ferry_ap::ap_network::server_client::{JsonMessagePart, NetworkItem, PrintJsonPacket};
+use ferry_ap::ap_network::print_json::{JsonMessagePart, PrintJsonPacket};
+use ferry_ap::ap_network::server_client::NetworkItem;
 use ferry_ap::db::DbWrapper;
 use std::collections::HashMap;
 use tracing::log;
@@ -65,48 +66,13 @@ impl RoomController {
             if let Err(e) = self
                 .tx
                 .broadcast(BrokerMessage::Chat {
-                    message_packet: PrintJsonPacket::ItemSend {
-                        receiving: result.sender_number,
-                        item: NetworkItem {
-                            item: result.receiver_item,
-                            flags: result.item_flags,
-                            player: result.sender_number,
-                            location: result.sender_location,
-                        },
-                        data: if result.sender_number == result.receiver_number {
-                            vec![
-                                JsonMessagePart::player_id(result.sender_number),
-                                JsonMessagePart::text(" found their own "),
-                                JsonMessagePart::item_id(
-                                    result.receiver_item,
-                                    result.item_flags,
-                                    result.receiver_number,
-                                ),
-                                JsonMessagePart::text(" (at "),
-                                JsonMessagePart::location_id(
-                                    result.sender_location,
-                                    result.sender_number,
-                                ),
-                                JsonMessagePart::text(")"),
-                            ]
-                        } else {vec![
-                            JsonMessagePart::player_id(result.sender_number),
-                            JsonMessagePart::text(" sent "),
-                            JsonMessagePart::item_id(
-                                result.receiver_item,
-                                result.item_flags,
-                                result.receiver_number,
-                            ),
-                            JsonMessagePart::text(" to "),
-                            JsonMessagePart::player_id(result.receiver_number),
-                            JsonMessagePart::text(" (found at "),
-                            JsonMessagePart::location_id(
-                                result.sender_location,
-                                result.sender_number,
-                            ),
-                            JsonMessagePart::text(")"),
-                        ]},
-                    },
+                    message_packet: PrintJsonPacket::item_send(
+                        result.sender_number,
+                        result.sender_location,
+                        result.receiver_number,
+                        result.receiver_item,
+                        result.item_flags,
+                    ),
                 })
                 .await
             {
@@ -164,16 +130,7 @@ impl RoomController {
         if let Err(e) = self
             .tx
             .broadcast(BrokerMessage::Chat {
-                message_packet: PrintJsonPacket::Chat {
-                    message: message.to_string(),
-                    slot: player,
-                    team: 0,
-                    data: vec![
-                        JsonMessagePart::player_id(player),
-                        JsonMessagePart::text(": "),
-                        JsonMessagePart::text(message),
-                    ],
-                },
+                message_packet: PrintJsonPacket::chat_message(player, 0, message),
             })
             .await
         {

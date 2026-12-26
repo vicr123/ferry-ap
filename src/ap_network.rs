@@ -1,5 +1,6 @@
 pub mod client_server;
 pub mod server_client;
+pub mod print_json;
 
 use crate::multiworld_parsing::{ReleaseCollectMode, RemainingMode};
 use serde::{Deserialize, Serialize};
