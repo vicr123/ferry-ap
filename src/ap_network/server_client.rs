@@ -1,9 +1,10 @@
 use crate::ap_network::print_json::PrintJsonPacket;
 use crate::ap_network::{BouncePacket, NetworkVersion, Permissions};
-use crate::multiworld_parsing::SlotType;
+use crate::multiworld_parsing::{DataPackage, SlotType};
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::HashMap;
+use jwt_simple::prelude::Deserialize;
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "cmd", rename_all = "PascalCase")]
@@ -200,7 +201,24 @@ pub struct DataPackagePacket {
 
 #[derive(Debug, Serialize)]
 pub struct DataPackagePacketData {
-    pub games: HashMap<String, Value>
+    pub games: HashMap<String, MiniDataPackage>
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct MiniDataPackage {
+    pub checksum: String,
+    pub item_name_to_id: HashMap<String, i64>,
+    pub location_name_to_id: HashMap<String, i64>,
+}
+
+impl From<DataPackage> for MiniDataPackage {
+    fn from(value: DataPackage) -> Self {
+        MiniDataPackage {
+            checksum: value.checksum,
+            item_name_to_id: value.item_name_to_id,
+            location_name_to_id: value.location_name_to_id,
+        }
+    }
 }
 
 impl From<DataPackagePacket> for ServerClientPacket {

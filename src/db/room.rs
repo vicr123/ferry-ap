@@ -1,5 +1,5 @@
 use crate::db::DbWrapper;
-use crate::multiworld_parsing::{ReleaseCollectMode, RemainingMode};
+use crate::multiworld_parsing::{DataPackage, ReleaseCollectMode, RemainingMode};
 use chrono::Utc;
 use serde_json::Value;
 use sqlx::{Pool, Postgres, Row};
@@ -91,7 +91,7 @@ impl RoomWrapper {
             .collect()
     }
 
-    pub async fn room_datapackage(self) -> anyhow::Result<HashMap<String, Value>> {
+    pub async fn room_datapackage(self) -> anyhow::Result<HashMap<String, DataPackage>> {
         let datapackages = sqlx::query("SELECT room_id, game, datapackage_checksum, datapackage_data FROM rooms.datapackages WHERE datapackages.room_id = $1")
             .bind(self.id)
             .fetch_all(&self.db)

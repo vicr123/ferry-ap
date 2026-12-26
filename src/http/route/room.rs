@@ -24,12 +24,13 @@ use ferry_ap::ap_network::{BounceOperator, ClientStatus, NetworkVersion, Permiss
 use ferry_ap::db;
 use ferry_ap::db::DbWrapper;
 use ferry_ap::db::room::RoomWrapper;
-use ferry_ap::multiworld_parsing::SlotType;
+use ferry_ap::multiworld_parsing::{DataPackage, SlotType};
 use ferry_ap::util::check_password;
 use ferry_ap::word_list::from_words;
 use futures_util::stream::{SplitSink, SplitStream};
 use futures_util::{SinkExt, StreamExt};
 use itertools::Itertools;
+use jwt_simple::prelude::{Deserialize, Serialize};
 use serde_json::{Number, Value};
 use sqlx::{Pool, Postgres};
 use std::collections::{HashMap, HashSet};
@@ -609,7 +610,10 @@ async fn process_packet(
             datapackages.retain(|game, _| get_data_package_packet.games.contains(game));
             tx.send(DataPackagePacket {
                 data: DataPackagePacketData {
-                    games: datapackages,
+                    games: datapackages
+                        .into_iter()
+                        .map(|(game, datapackage)| (game, datapackage.into()))
+                        .collect(),
                 },
             })
             .await;
@@ -630,7 +634,8 @@ async fn process_packet(
                         |mut value| {
                             old_value = value.clone();
                             for operation in set_packet.operations {
-                                value = mutate_datastorage_value(value, operation, default.clone())?;
+                                value =
+                                    mutate_datastorage_value(value, operation, default.clone())?;
                             }
                             new_value = value.clone();
                             Ok(value)
@@ -767,15 +772,7 @@ async fn get_datastorage_value(
                 let game = game.join("_");
                 let datapackages = db.clone().room_datapackage().await?;
                 if let Some(datapackage) = datapackages.get(&game) {
-                    if let Some(datapackage) = datapackage.as_object() {
-                        if let Some(item_name_groups) = datapackage.get("item_name_groups") {
-                            item_name_groups.clone()
-                        } else {
-                            serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
-                        }
-                    } else {
-                        serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
-                    }
+                    serde_json::to_value(datapackage.item_name_groups.clone()).unwrap()
                 } else {
                     serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
                 }
@@ -787,15 +784,7 @@ async fn get_datastorage_value(
                 let game = game.join("_");
                 let datapackages = db.clone().room_datapackage().await?;
                 if let Some(datapackage) = datapackages.get(&game) {
-                    if let Some(datapackage) = datapackage.as_object() {
-                        if let Some(item_name_groups) = datapackage.get("location_name_groups") {
-                            item_name_groups.clone()
-                        } else {
-                            serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
-                        }
-                    } else {
-                        serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
-                    }
+                    serde_json::to_value(datapackage.location_name_groups.clone()).unwrap()
                 } else {
                     serde_json::to_value(&HashMap::<String, ()>::new()).unwrap()
                 }
