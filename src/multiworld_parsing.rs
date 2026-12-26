@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use serde_pickle::{DeOptions, Value};
 use std::collections::HashMap;
 use thiserror::Error;
+use tracing::log::error;
 
 #[derive(Deserialize, Debug)]
 pub struct Multiworld {
@@ -158,7 +159,10 @@ impl Multiworld {
             decoder,
             DeOptions::new().keep_restore_state(),
         )
-        .map_err(|e| MultiworldParseError::DeserializationError(e))?;
+        .map_err(|e| {
+            error!("Failed to deserialize multiworld: {}", e);
+            MultiworldParseError::DeserializationError(e)
+        })?;
 
         Ok(unpickled)
     }

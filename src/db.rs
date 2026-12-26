@@ -8,7 +8,9 @@ use crate::util::hash_password;
 use async_trait::async_trait;
 use chrono::Local;
 use runzip::{ReadAt, ZipExtractor};
+use serde_pickle::HashableValue;
 use sqlx::{Pool, Postgres, Row};
+use std::str::FromStr;
 use uuid::Uuid;
 
 struct SeedFile<'a>(&'a [u8]);
@@ -101,7 +103,9 @@ pub async fn create_seed(
             player_game.push(slot_info.game.clone());
 
             let slot_data = multiworld.slot_data.get(&number).unwrap();
-            let result = serde_pickle::from_value::<serde_json::Value>(slot_data.clone())?;
+
+            // let result = serde_pickle::from_value::<serde_json::Value>(slot_data.clone())?;
+            let result = build_json_from_pickle(slot_data.clone())?;
             player_slot_data.push(serde_json::to_string(&result)?);
         }
 
@@ -275,4 +279,75 @@ impl DbWrapper {
             })
             .collect()
     }
+}
+
+fn build_json_from_pickle(value: serde_pickle::Value) -> anyhow::Result<serde_json::Value> {
+    Ok(match value {
+        serde_pickle::Value::None => serde_json::Value::Null,
+        serde_pickle::Value::Bool(value) => serde_json::Value::Bool(value),
+        serde_pickle::Value::I64(value) => {
+            serde_json::Value::Number(serde_json::Number::from(value))
+        }
+        serde_pickle::Value::Int(value) => {
+            serde_json::Value::Number(serde_json::Number::from_str(&value.to_string()).unwrap())
+        }
+        serde_pickle::Value::F64(value) => {
+            serde_json::Value::Number(serde_json::Number::from_f64(value).unwrap())
+        }
+        serde_pickle::Value::Bytes(value) => {
+            return Err(anyhow::anyhow!("Unable to serialize bytes as JSON"));
+        }
+        serde_pickle::Value::String(value) => serde_json::Value::String(value),
+        serde_pickle::Value::List(value) | serde_pickle::Value::Tuple(value) => {
+            serde_json::Value::Array(
+                value
+                    .into_iter()
+                    .map(|x| Ok::<_, anyhow::Error>(build_json_from_pickle(x)?))
+                    .collect::<anyhow::Result<Vec<serde_json::Value>>>()?,
+            )
+        }
+        serde_pickle::Value::Set(value) => {
+            return Err(anyhow::anyhow!("Unable to serialize sets as JSON"));
+        }
+        serde_pickle::Value::FrozenSet(value) => {
+            return Err(anyhow::anyhow!("Unable to serialize frozen sets as JSON"));
+        }
+        serde_pickle::Value::Dict(value) => serde_json::Value::Object(
+            value
+                .into_iter()
+                .map(|(k, v)| {
+                    Ok((
+                        match k {
+                            HashableValue::None => {
+                                return Err(anyhow::anyhow!(
+                                    "Unable to serialize None as JSON Key"
+                                ));
+                            }
+                            HashableValue::Bool(value) => value.to_string(),
+                            HashableValue::I64(value) => value.to_string(),
+                            HashableValue::Int(value) => value.to_string(),
+                            HashableValue::F64(value) => value.to_string(),
+                            HashableValue::Bytes(value) => {
+                                return Err(anyhow::anyhow!(
+                                    "Unable to serialize Bytes as JSON Key"
+                                ));
+                            }
+                            HashableValue::String(value) => value.to_string(),
+                            HashableValue::Tuple(value) => {
+                                return Err(anyhow::anyhow!(
+                                    "Unable to serialize Tuple as JSON Key"
+                                ));
+                            }
+                            HashableValue::FrozenSet(value) => {
+                                return Err(anyhow::anyhow!(
+                                    "Unable to serialize FrozenSet as JSON Key"
+                                ));
+                            }
+                        },
+                        build_json_from_pickle(v)?,
+                    ))
+                })
+                .collect::<anyhow::Result<serde_json::Map<String, serde_json::Value>>>()?,
+        ),
+    })
 }
