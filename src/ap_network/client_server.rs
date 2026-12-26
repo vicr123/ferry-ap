@@ -26,7 +26,10 @@ pub struct ConnectPacket {
     pub name: String,
     pub game: String,
     pub password: Option<String>,
-    pub slot_data: bool,
+
+    // AP network protocol defines slot_data as a boolean
+    // APCpp omits this field...
+    pub slot_data: Option<bool>,
     pub items_handling: u8,
 
     // AP network protocol defines UUID as a string

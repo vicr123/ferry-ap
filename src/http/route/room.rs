@@ -490,7 +490,7 @@ async fn process_packet(
                             }
                         })
                         .collect(),
-                    slot_data: if connect_packet.slot_data {
+                    slot_data: if connect_packet.slot_data.unwrap_or(true) {
                         player.slot_data.clone()
                     } else {
                         Value::Null
